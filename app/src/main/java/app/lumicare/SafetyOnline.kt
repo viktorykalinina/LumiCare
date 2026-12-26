@@ -16,8 +16,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 internal enum class Verification(val message: String) {
-    MATCH("Верхний уровень в таблице NIH совпадает со встроенным. Это не подтверждает безопасность приема."),
-    CHANGED("Таблица NIH расходится со справочником. Не используй встроенный предел для решения о приеме. Обратись к врачу или фармацевту."),
+    MATCH("Верхний уровень в справке NIH совпадает со встроенным. Это не подтверждает безопасность приема."),
+    CHANGED("Сведения NIH расходятся со справочником. Не используй встроенный предел для решения о приеме. Обратись к врачу или фармацевту."),
     UNKNOWN("Сверить предел по странице NIH не удалось. Открой источник и обсуди дозу с врачом или фармацевтом.")
 }
 
@@ -57,7 +57,15 @@ internal object SafetyOnline {
 
     // Ищем именно строку взрослых в таблице UL. Числа из рекомендаций и детских строк не подходят.
     internal fun verify(entry: Nutrient, html: String): Verification {
+        if (entry.usLimit == null) return Verification.UNKNOWN
         val unit = if (entry.unit == "мг") "mg" else "mcg"
+        // Витамин E. На странице NIH предел для взрослых приведен в тексте.
+        if (entry.page == "VitaminE") {
+            val level = Regex("""\bupper limit for adults is ([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+) (\w+)/day for supplements\b""")
+                .findAll(text(html)).singleOrNull() ?: return Verification.UNKNOWN
+            val value = level.groupValues[1].replace(",", "").toIntOrNull() ?: return Verification.UNKNOWN
+            return if (value == entry.usLimit && level.groupValues[2] == unit) Verification.MATCH else Verification.CHANGED
+        }
         val values = mutableMapOf<Int, Int>()
         for (block in html.lowercase().split(Regex("<table\\b")).drop(1)) {
             if ("</table>" !in block) continue

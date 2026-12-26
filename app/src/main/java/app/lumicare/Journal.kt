@@ -12,9 +12,12 @@ data class Goals(
     val low: Int? = null,
     val high: Int? = null,
     val habits: List<String> = emptyList(),
-    val estimateFood: Boolean = true
+    val estimateFood: Boolean = true,
+    val steps: Int = 6000,
+    val habitIcons: Map<String, String> = emptyMap()
 ) {
     init {
+        require(steps in 1..999999)
         require(sleepTarget in 1..1440)
         require(glasses in 1..30 && minutes in 1..1440)
         require((low == null && high == null) ||
@@ -38,7 +41,12 @@ enum class Mood(val caption: String) {
     CALM("Люми рядом"), BRIGHT("Люми радуется"), PLAY("Люми полон сил"),
     REST("Люми отдыхает"), HURT("У Люми болит живот"),
     SICK("Люми приболел"), SAD("Люми хочет обняться"), QUIET("У Люми мало сил"),
-    FULL("Люми некомфортно")
+    FULL("Люми некомфортно"),
+    SPARKLE("Улыбка Люми сияет"), FRESH("Люми освежился"), WALK("Люми на прогулке"),
+    PROUD("Люми гордится тобой"), HUG("Люми тихонько обнимает"), LISTEN("Люми слушает тебя"),
+    EAGER("У Люми море энергии"), COZY("Люми хочет укутаться"), CARED("Люми чувствует заботу"),
+    DREAM("Люми мечтает"), WINK("Люми подмигивает"), GLEE("Люми смеется"),
+    PEACE("Люми дышит спокойно"), THOUGHT("Люми задумался"), TASTY("Люми доволен обедом")
 }
 
 const val GLASS_ML = 250
@@ -66,8 +74,16 @@ data class Day(
     val symptoms: Set<Symptom> = emptySet(),
     val ate: Boolean = false,
     val checkedIn: Boolean = false,
-    val done: Set<String> = emptySet()
+    val done: Set<String> = emptySet(),
+    val steps: Int? = null,
+    val spirits: Int? = null,
+    val energy: Int? = null
 ) {
+    init {
+        require(steps == null || steps >= 0)
+        require(spirits == null || spirits in 1..5)
+        require(energy == null || energy in 1..5)
+    }
     val kcal get() = imported ?: (meals.sum() + alcohol.sumOf { it.kcal })
     val minutes get() = workouts.sum()
     // Грубая оценка по среднему составу смешанного рациона, см. README.
@@ -129,6 +145,9 @@ data class Day(
         if (Symptom.SICK in symptoms) add(
             "Свяжись с терапевтом и расскажи о симптомах. Если состояние резко ухудшается или трудно дышать, вызови экстренную помощь."
         )
+        if (spirits == 1 && Symptom.STRESS !in symptoms) add(
+            "Похоже, сегодня очень непросто. Если можешь, побудь рядом с тем, кому доверяешь. Можно поговорить с врачом или психологом."
+        )
         if (Symptom.STRESS in symptoms) add(
             "Поговори с психологом, психиатром или терапевтом. При мыслях о самоубийстве или желании навредить себе обратись за срочной помощью прямо сейчас."
         )
@@ -149,7 +168,10 @@ data class Journal(
     val plans: List<IntakePlan> = emptyList(),
     val look: Look = Look(),
     val revisions: Map<String, Long> = emptyMap(),
-    val days: Map<String, Day> = emptyMap()
+    val days: Map<String, Day> = emptyMap(),
+    val stepsLinked: Boolean = false,
+    val notes: Map<String, List<Memo>> = emptyMap(),
+    val quit: Quit? = null
 ) {
     fun day(date: LocalDate) = days[date.toString()] ?: Day(goals)
     fun update(date: LocalDate, edit: (Day) -> Day): Journal {

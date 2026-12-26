@@ -19,6 +19,10 @@ internal fun durationNote(
     plan: IntakePlan, profile: Profile?, confirmedForm: Boolean = false
 ): DurationNote? {
     if (plan.stopped != null) return null
+    if (plan.substance == "COC") return DurationNote(
+        "Схемы приема КОК различаются. Проверь порядок активных таблеток, плацебо и перерывов по инструкции к своей упаковке. Если пропустила таблетку или перепутала дни, как можно скорее свяжись с врачом или фармацевтом. Дневник не оценивает контрацептивную защиту.",
+        "https://www.nhs.uk/contraception/methods-of-contraception/combined-pill/how-to-take-it/"
+    )
     if (plan.substance == "B9" && profile?.pregnant == true) {
         return DurationNote(
             "Для профилактики NHS выделяет первые 12 недель беременности. Дата начала курса не показывает срок беременности. " +
@@ -27,7 +31,7 @@ internal fun durationNote(
         )
     }
     if (plan.substance == "B6") {
-        if (profile == null || profile.age < 19 || profile.pregnant || profile.nursing || plan.weekly) return null
+        if (profile == null || profile.age < 19 || profile.pregnant || profile.nursing || plan.weekly || plan.cyclic) return null
         val daily = Safety.amount(plan)?.multiply(BigDecimal(plan.times)) ?: return null
         if (daily <= BigDecimal.TEN || daily >= BigDecimal(200)) return null
         return DurationNote(
@@ -74,7 +78,8 @@ internal fun durationNote(
     }
     val status = when {
         plan.days == null -> "Дата окончания не указана."
-        plan.weekly -> "В недельном расписании дни приема неизвестны."
+        plan.flexibleWeek -> "В недельном расписании дни приема неизвестны."
+        plan.weekly || plan.cyclic -> "Общий срок включает промежутки между приемами."
         else -> "Указан длительный курс."
     }
     val guidance = if (ibuprofen) "принимать ибупрофен в таблетках или капсулах дольше 10 дней"

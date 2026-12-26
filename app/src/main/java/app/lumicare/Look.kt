@@ -102,7 +102,11 @@ data class Look(
     val lowerLeft: Limb = Limb.PAW,
     val lowerRight: Limb = Limb.PAW,
     val patch: Patch = Patch.NONE,
-    val room: Room = Room.MEADOW
+    val room: Room = Room.MEADOW,
+    val cane: Boolean = false,
+    val headphones: Boolean = false,
+    val sensor: Boolean = false,
+    val communication: Boolean = false
 )
 
 private val looks = listOf(
@@ -121,7 +125,8 @@ private val looks = listOf(
 internal fun Look.dress(style: Look) = style.copy(
     user = user, pet = pet, wheelchair = wheelchair, hearingAid = hearingAid,
     stoma = stoma, upperLeft = upperLeft, upperRight = upperRight, lowerLeft = lowerLeft,
-    lowerRight = lowerRight, patch = patch, room = room
+    lowerRight = lowerRight, patch = patch, room = room,
+    cane = cane, headphones = headphones, sensor = sensor, communication = communication
 )
 
 private val wardrobeInk = Color(0xFF193F35)
@@ -129,9 +134,10 @@ private val wardrobeGreen = Color(0xFF246955)
 private val wardrobeMint = Color(0xFFDDF1E6)
 private val wardrobeShape = RoundedCornerShape(22.dp)
 private val closetPages = listOf("Образы", "Детали", "Тело", "Имена")
-private val emotions = listOf(Mood.CALM, Mood.BRIGHT, Mood.PLAY, Mood.DELIGHT, Mood.REST, Mood.SLEEPY,
-    Mood.HEADACHE, Mood.DUSTY, Mood.SAD, Mood.QUIET, Mood.FULL, Mood.HURT, Mood.SICK, Mood.DIZZY,
-    Mood.RECOVERY, Mood.TOO_MUCH)
+private val adultEmotions = Mood.entries.toList()
+private val childEmotions = listOf(
+    Mood.CALM, Mood.BRIGHT, Mood.PLAY, Mood.DELIGHT, Mood.WINK, Mood.GLEE, Mood.SPARKLE, Mood.EAGER, Mood.LISTEN
+)
 
 internal class ClosetState : ViewModel() {
     var draft by mutableStateOf<Look?>(null)
@@ -140,12 +146,12 @@ internal class ClosetState : ViewModel() {
 @Composable
 fun Closet(initial: Look, onSave: (Look) -> Unit, onClose: () -> Unit) {
     val kids=Kids.active(androidx.compose.ui.platform.LocalContext.current)
-    val emotions = if(kids) listOf(Mood.CALM,Mood.BRIGHT,Mood.PLAY,Mood.DELIGHT) else emotions
+    val emotions = if (kids) childEmotions else adultEmotions
     val state: ClosetState = viewModel(key=if(kids) "kids-closet" else "closet")
     val chosen = state.draft ?: initial
     val focus = LocalFocusManager.current
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var expression by rememberSaveable { mutableIntStateOf(0) }
+    var expression by rememberSaveable(kids) { mutableIntStateOf(emotions.indexOf(Mood.CALM)) }
     var confirm by remember { mutableStateOf(false) }
     fun close() {
         focus.clearFocus()
@@ -298,6 +304,10 @@ private fun WardrobeBody(look: Look, choose: (Look) -> Unit) {
         WardrobeSwitch("Кресло-коляска", look.wheelchair) { choose(look.copy(wheelchair = it)) }
         WardrobeSwitch("Слуховой аппарат", look.hearingAid) { choose(look.copy(hearingAid = it)) }
         WardrobeSwitch("Стома и стомный мешок", look.stoma) { choose(look.copy(stoma = it)) }
+        WardrobeSwitch("Белая трость", look.cane) { choose(look.copy(cane = it)) }
+        WardrobeSwitch("Защитные наушники", look.headphones) { choose(look.copy(headphones = it)) }
+        WardrobeSwitch("Сенсор глюкозы", look.sensor) { choose(look.copy(sensor = it)) }
+        WardrobeSwitch("Доска для общения с картинками", look.communication) { choose(look.copy(communication = it)) }
         Text("Повязка на глаз", fontWeight = FontWeight.SemiBold)
         WardrobeOptions(Patch.entries, look.patch, { it.title }) { choose(look.copy(patch = it)) }
     }

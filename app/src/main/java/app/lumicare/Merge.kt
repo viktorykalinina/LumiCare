@@ -2,12 +2,14 @@ package app.lumicare
 
 // Для каждого раздела дня и настроек фиксируется последняя локальная правка.
 // Равные отметки разрешаются детерминированно, независимо от порядка копий.
-private val sections = listOf("water", "food", "movement", "state", "habits", "pills", "alcohol", "goals", "sleep", "bath", "tidy", "teethAM", "teethPM")
+private val sections = listOf("water", "food", "movement", "state", "habits", "pills", "alcohol", "goals", "sleep", "bath", "tidy", "teethAM", "teethPM", "spirits", "energy")
 
 private fun Day.part(id: String): Any? = when (id) {
     "water" -> drinks
     "food" -> listOf(meals, imported, confirmed, ate)
     "movement" -> workouts to rest
+    "spirits" -> spirits
+    "energy" -> energy
     "state" -> symptoms to checkedIn
     "habits" -> done
     "pills" -> intakes
@@ -24,6 +26,8 @@ private fun Day.take(id: String, b: Day): Day = when (id) {
     "water" -> copy(drinks = b.drinks)
     "food" -> copy(meals = b.meals, imported = b.imported, confirmed = b.confirmed, ate = b.ate)
     "movement" -> copy(workouts = b.workouts, rest = b.rest)
+    "spirits" -> copy(spirits = b.spirits)
+    "energy" -> copy(energy = b.energy)
     "state" -> copy(symptoms = b.symptoms, checkedIn = b.checkedIn)
     "habits" -> copy(done = b.done)
     "pills" -> copy(intakes = b.intakes)
@@ -36,7 +40,12 @@ private fun Day.take(id: String, b: Day): Day = when (id) {
     else -> copy(goals = b.goals)
 }
 
-internal fun Journal.forCloud() = copy(linked = false, days = days.toSortedMap(), revisions = revisions.toSortedMap())
+// Разрешение на чтение шагов не является разрешением передавать их на Диск.
+internal fun Journal.forCloud() = copy(
+    linked = false, stepsLinked = false, notes = emptyMap(), quit = null,
+    days = days.mapValues { it.value.copy(steps = null) }.toSortedMap(),
+    revisions = revisions.toSortedMap()
+)
 
 internal fun Journal.markChanges(old: Journal, now: Long = System.currentTimeMillis()): Journal {
     if (old == this) return this
@@ -84,7 +93,7 @@ internal fun Journal.merge(remote: Journal): Journal {
             if (source != null) exists = true
             if (useOther) joined = joined.take(section, source ?: Day(settings.goals))
         }
-        if (exists) {
+        if (exists || local?.steps != null) {
             val consistent = if (joined.imported == null && joined.alcohol.isNotEmpty() &&
                 (times["$key/alcohol"] ?: 0) > (times["$key/food"] ?: 0))
                 joined.copy(confirmed=false) else joined

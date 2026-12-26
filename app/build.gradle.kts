@@ -12,8 +12,8 @@ android {
         applicationId = "app.lumicare"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
     val keys = file(System.getProperty("user.home") + "/.android/lumicare")
     val signingAvailable = keys.resolve("app.p12").isFile && keys.resolve("key.pass").isFile

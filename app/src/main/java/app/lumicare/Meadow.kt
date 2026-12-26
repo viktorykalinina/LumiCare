@@ -25,7 +25,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.*
 
 @Composable
-fun Meadow(day: Day, look: Look = Look(), mood: Mood = day.mood, hurt:Hurt?=null) {
+fun Meadow(day: Day, look: Look = Look(), mood: Mood = day.mood, hurt:Hurt?=null, held:Use?=null) {
     val light = LocalLight.current
     val still = LocalStill.current
     var touch by remember { mutableIntStateOf(0) }
@@ -35,7 +35,7 @@ fun Meadow(day: Day, look: Look = Look(), mood: Mood = day.mood, hurt:Hurt?=null
     }
     val cycle = rememberInfiniteTransition(label = "Люми")
     val phase by cycle.animateFloat(0f, 1f, infiniteRepeatable(tween(5400, easing = LinearEasing)), label = "Дыхание")
-    val calm = mood != Mood.CALM && mood != Mood.BRIGHT && mood != Mood.PLAY && mood != Mood.DELIGHT
+    val calm = mood in setOf(Mood.SLEEPY,Mood.HEADACHE,Mood.DUSTY,Mood.DIZZY,Mood.RECOVERY,Mood.TOO_MUCH,Mood.REST,Mood.HURT,Mood.SICK,Mood.SAD,Mood.QUIET,Mood.FULL,Mood.COZY,Mood.HUG)
     val fragile = mood == Mood.DIZZY || mood == Mood.RECOVERY || mood == Mood.TOO_MUCH
     val caption = mood.caption.replace("Люми", look.pet)
     val label = when {
@@ -59,9 +59,10 @@ fun Meadow(day: Day, look: Look = Look(), mood: Mood = day.mood, hurt:Hurt?=null
                 val fit = if (compact) .91f else 1f
                 translate(180f, (if (compact) 154f else 166f) - rise) {
                     scale(fit,fit,Offset.Zero) {
-                        drawLumi(look, mood, calm, wave, t in .83f.. .86f, pet && !fragile, t, hurt)
+                        drawLumi(look, mood, calm, wave, t in .83f.. .86f, pet && !fragile, t, hurt,held)
                     }
                 }
+                moodDecoration(mood,t,wave)
                 if (mood == Mood.DELIGHT) {
                     celebration(t, wave)
                 } else if ((pet && !fragile) || mood == Mood.PLAY || mood == Mood.BRIGHT) {
@@ -104,8 +105,8 @@ fun Meadow(day: Day, look: Look = Look(), mood: Mood = day.mood, hurt:Hurt?=null
 @Composable
 internal fun Portrait(look: Look, modifier: Modifier) {
     Canvas(modifier) {
-        val factor = min(size.width / 188f, size.height / 166f)
-        translate(size.width / 2 - (if (look.animal == Animal.SQUIRREL) 12f else 0f) * factor,
+        val factor = min(size.width / (if(look.communication) 310f else 188f), size.height / 166f)
+        translate(size.width / 2 - (if (look.communication) 22f else if (look.animal == Animal.SQUIRREL) 12f else 0f) * factor,
             size.height / 2 + 68f * factor) {
             scale(factor, factor, Offset.Zero) {
                 drawLumi(look, Mood.CALM, false, 0f, false, false, 0f)
@@ -236,7 +237,7 @@ private fun DrawScope.celebration(phase: Float, wave: Float) {
 }
 
 private fun DrawScope.drawLumi(
-    look: Look, mood: Mood, calm: Boolean, wave: Float, blink: Boolean, pet: Boolean, phase: Float, hurt:Hurt?=null
+    look: Look, mood: Mood, calm: Boolean, wave: Float, blink: Boolean, pet: Boolean, phase: Float, hurt:Hurt?=null, held:Use?=null
 ) {
     val fur = look.coat.fur
     val dizzy = mood == Mood.DIZZY
@@ -294,6 +295,9 @@ private fun DrawScope.drawLumi(
             if (look.stoma) pouch()
             translate(0f, if (calm) 5f else 0f) {
                 val tilt = when {
+                    mood == Mood.LISTEN -> -9f + wave * 3f
+                    mood == Mood.THOUGHT -> 7f
+                    mood == Mood.WINK -> 5f
                     dizzy -> 3f * wave
                     mood == Mood.SLEEPY -> 7f + 4f*wave
                     mood == Mood.HEADACHE -> -6f
@@ -330,6 +334,8 @@ private fun DrawScope.drawLumi(
         }
     }
     if (look.wheelchair) chairWheels()
+    drawInclusive(look)
+    if (held != null) smokingItem(held,look)
 }
 
 private const val pandaFur = 0xFF575566
@@ -560,6 +566,16 @@ private fun DrawScope.expression(look: Look, mood: Mood, calm: Boolean, blink: B
                         }
                     }
                 }
+                mood == Mood.EAGER || mood == Mood.PROUD -> {
+                    dot(22f,-71f,8f,ink)
+                    repeat(4) { rotate(it*90f,Offset(22f,-71f)) {
+                        shape(0xFFFFE391) { moveTo(22f,-79f);lineTo(19f,-71f);lineTo(25f,-71f) }
+                    } }
+                }
+                mood == Mood.PEACE || mood == Mood.DREAM -> curve(eyeInk,3f) {
+                    moveTo(15f,-72f); quadraticTo(22f,-65f,29f,-72f)
+                }
+                (mood == Mood.WINK && side<0f) || mood == Mood.GLEE || mood == Mood.TASTY ||
                 pet || mood == Mood.PLAY || mood == Mood.DELIGHT -> curve(eyeInk,3.8f) {
                     moveTo(15f,-70f); quadraticTo(22f,-80f,29f,-70f)
                 }
@@ -591,7 +607,11 @@ private fun DrawScope.expression(look: Look, mood: Mood, calm: Boolean, blink: B
         drawRoundRect(Color.White,Offset(-4f,-60f), Size(8f,7f), CornerRadius(2f))
         line(0f,-59f,0f,-54f,0xFFBA8D74,1.1f)
     }
-    if (mood == Mood.DELIGHT) {
+    if (mood == Mood.SPARKLE) {
+        drawRoundRect(Color(ink),Offset(-13f,-60f),Size(26f,11f),CornerRadius(6f))
+        drawRoundRect(Color.White,Offset(-11f,-58f),Size(22f,7f),CornerRadius(4f))
+        line(-8f,-55f,8f,-55f,0xFFDCD9EC,1f)
+    } else if (mood == Mood.DELIGHT || mood == Mood.GLEE || mood == Mood.EAGER) {
         val lip = if (look.lips == LipColor.NONE) ink else look.lips.paint
         shape(lip) {
             moveTo(-13f,-59f); quadraticTo(0f,-56f,13f,-59f)
@@ -687,4 +707,88 @@ private fun DrawScope.hearingAid() {
     oval(58f,-83f,7f,10f,ink); oval(58f,-83f,4.8f,7.8f,0xFF52B5B9)
     dot(58f,-85f,2.6f,cream); dot(58f,-80f,1.4f,0xFF215F6C)
     dot(48f,-98f,3.4f,0xFFC1F3E1)
+}
+private fun DrawScope.smokingItem(item: Use, look: Look) {
+    val right = look.upperRight != Limb.ABSENT
+    val base = if (right || look.upperLeft!=Limb.ABSENT) 32f else 75f
+    val y = if(base==75f) 3f else -22f
+    scale(if(right) 1f else -1f,1f,Offset.Zero) {
+        rotate(if(base==75f) 0f else -16f,Offset(base,y)) {
+            if(item==Use.CIGARETTE) {
+                line(base,y,base+34,y,ink,7f)
+                line(base,y,base+33,y,0xFFFFF9ED,4f)
+                line(base,y,base+9,y,0xFFBA845C,4f)
+                line(base+31,y,base+34,y,0xFF8C8581,4f)
+            } else {
+                line(base+1,y,base+34,y,ink,8f)
+                drawRoundRect(Color(ink),Offset(base+6,y-6),Size(25f,12f),CornerRadius(3f))
+                drawRoundRect(Color(0xFF8B9DA5),Offset(base+8,y-4),Size(21f,8f),CornerRadius(2f))
+                line(base+15,y-3,base+15,y+3,ink,2f)
+            }
+        }
+    }
+}
+
+private fun DrawScope.moodDecoration(mood: Mood,t:Float,wave:Float) {
+    val y=70f+wave*3f
+    fun star(x:Float,sy:Float,r:Float) {
+        shape(0xFFFFCF56,true) {
+            moveTo(x,sy-r);lineTo(x+r*.28f,sy-r*.25f);lineTo(x+r,sy)
+            lineTo(x+r*.28f,sy+r*.25f);lineTo(x,sy+r)
+            lineTo(x-r*.28f,sy+r*.25f);lineTo(x-r,sy);lineTo(x-r*.28f,sy-r*.25f)
+        }
+    }
+    when(mood) {
+        Mood.SPARKLE,Mood.WINK,Mood.PROUD -> {
+            star(105f,y-2,11f); star(257f,y+6,8f)
+            if (mood==Mood.PROUD) {
+                shape(0xFFFFCA68,true) {moveTo(158f,37f);lineTo(153f,17f);lineTo(171f,26f);lineTo(180f,10f)
+                    lineTo(190f,26f);lineTo(207f,17f);lineTo(202f,37f)}
+                dot(180f,28f,3.5f,0xFFF38368)
+            } else if(mood==Mood.SPARKLE) star(88f,y-19,6f)
+        }
+        Mood.FRESH -> repeat(5) {
+            val x=if(it%2==0) 91f+it*6f else 262f-it*5f
+            val cy=y+28-it*10f+4*cos(t*6.28f+it)
+            dot(x,cy,7f,0xFF66BDE4); dot(x-1,cy-1,5f,0xFFA8E6F7);dot(x-2,cy-2,1.8f,cream)
+        }
+        Mood.WALK, Mood.EAGER -> for(i in 0..2) {
+            val x=92f+13*i
+            val cy=y+16-i*14
+            if(mood==Mood.WALK) {
+                oval(x,cy,4f,4f,ink)
+                repeat(3){ k -> dot(x-5+5*k,cy-6+(if(k==1) -2 else 0),1.9f,ink) }
+            } else line(x-17,cy-8,x-9,cy-2,0xFFE69738,4f)
+        }
+        Mood.HUG, Mood.CARED, Mood.GLEE -> {
+            heart(102f,y,1.1f);heart(257f,y-13f,.72f)
+            if (mood==Mood.GLEE) celebration(t,wave)
+            if (mood==Mood.CARED) {
+                line(102f,y-5f,102f,y+4f,cream,3f);line(97f,y,107f,y,cream,3f)
+            }
+        }
+        Mood.DREAM, Mood.PEACE, Mood.THOUGHT -> {
+            dot(112f,y,3f,cream);dot(105f,y-10,5f,cream)
+            cloud(86f,y-25,.85f)
+            if(mood==Mood.DREAM) star(86f,y-30,8f)
+            if(mood==Mood.PEACE) flower(85f,y-33,0xFF79C779)
+            if(mood==Mood.THOUGHT) repeat(3) {dot(78f+it*8,y-28,1.9f,ink)}
+        }
+        Mood.COZY -> {
+            drawRoundRect(Color(0xFFA497CC),Offset(139f,133f),Size(82f,34f),CornerRadius(14f))
+            repeat(3){line(149f+it*22,161f,155f+it*22,139f,0xFFCABAEB,4f)}
+            heart(182f,149f,.8f)
+        }
+        Mood.LISTEN -> repeat(3) { i ->
+            val x=107f-i*8f
+            curve(0xFF576B88,3f) {moveTo(x,y-6-i*4);quadraticTo(x-9-i*3,y,x,y+6+i*4)}
+        }
+        Mood.TASTY -> {
+            oval(99f,y,12f,14f,0xFFDE6257);oval(111f,y,12f,14f,0xFFDE6257)
+            line(105f,y-10,108f,y-20,ink,3f)
+            oval(115f,y-20,7f,4f,0xFF4F9D62)
+            dot(97f,y-6,3f,cream)
+        }
+        else -> Unit
+    }
 }

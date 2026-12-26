@@ -1,6 +1,7 @@
 package app.lumicare
 
-import android.os.Build
+import android.net.Uri
+import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -27,6 +28,10 @@ internal fun ReportPanel(model: CareModel, journal: Journal, close: () -> Unit) 
     val scope = rememberCoroutineScope()
     val target = remember { model.date }
     var fragment by remember { mutableStateOf("") }
+    var screenshot by remember { mutableStateOf<Bitmap?>(null) }
+    var pdf by remember { mutableStateOf<Uri?>(null) }
+    var pages by remember { mutableIntStateOf(0) }
+    var pageIndex by remember { mutableIntStateOf(0) }
     var options by remember { mutableStateOf(emptyList<ReportOption>()) }
     var selected by remember { mutableStateOf<ReportOption?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -43,7 +48,7 @@ internal fun ReportPanel(model: CareModel, journal: Journal, close: () -> Unit) 
                     issue = "Не удалось прочитать текст. Выбери доступный на телефоне PDF без пароля или вставь строку отчета."
                 } else {
                     options = withContext(Dispatchers.Default) { reportOptions(text) }
-                    if (options.isEmpty()) issue = "Суммы не найдены. Скопируй из отчета строку, где видно съеденные калории."
+                    if (options.isEmpty()) issue = "Суммы не найдены. Вставь число съеденных калорий или выбери скриншот."
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -52,12 +57,36 @@ internal fun ReportPanel(model: CareModel, journal: Journal, close: () -> Unit) 
             } finally { busy = false }
         }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && Build.VERSION.SDK_INT >= 35) read { readReport(context, uri) }
+    fun openPdf(uri: Uri, page: Int = -1) {
+        busy = true
+        issue = null
+        options = emptyList()
+        screenshot = null
+        selected = null
+        pdf = uri
+        scope.launch {
+            try {
+                val report = checkNotNull(readReport(context,uri,page))
+                pages = report.pages
+                pageIndex = report.index
+                val candidates = withContext(Dispatchers.Default) { reportOptions(report.text) }
+                if (candidates.isNotEmpty()) options = candidates
+                else screenshot = checkNotNull(report.image ?: readReport(context,uri,0)?.image)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                issue = "Не удалось открыть PDF. Проверь, что файл доступен без пароля, до 32 МБ и 100 страниц. Можно выбрать скриншот или вставить число."
+                pdf = null
+            } finally { busy=false }
+        }
     }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) openPdf(uri)
+    }
+    val picture = screenshotPicker({ busy = it }, { issue = it }) { screenshot = it }
 
-    Popup("Итог из отчета", close) {
+    Popup("Перенос калорий", close) {
         val choice = selected
+        val image = screenshot
         if (journal.profile?.gentle == true || target != model.date) {
             Text("Настройки или дата изменились. Открой дневник заново.")
             return@Popup
@@ -78,9 +107,21 @@ internal fun ReportPanel(model: CareModel, journal: Journal, close: () -> Unit) 
                 } else model.rollover()
             }
             TextButton({ selected = null }) { Text("Выбрать другую сумму") }
+        } else if (image != null) {
+            pdf?.let { uri ->
+                if(pages>1) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    TextButton({openPdf(uri,pageIndex-1)},enabled=pageIndex>0) {Text("Назад")}
+                    Text("${pageIndex+1} / $pages", Modifier.padding(top=12.dp))
+                    TextButton({openPdf(uri,pageIndex+1)},enabled=pageIndex+1<pages) {Text("Далее")}
+                }
+            }
+            ScreenshotNumber(image, cancel = { screenshot = null; pdf = null }) {
+                selected = ReportOption(it, if(pdf==null) "Со скриншота · $it ккал" else "Из PDF · $it ккал")
+            }
         } else if (options.isNotEmpty()) {
             Small("Найди итог съеденного за сегодня. Дата и назначение чисел автоматически не проверяются.")
-            TextButton({ options = emptyList() }) { Text("Другой отчет") }
+            pdf?.let { uri -> OutlinedButton({ openPdf(uri,0) }) { Text("Выбрать число на странице PDF") } }
+            TextButton({ options = emptyList(); pdf=null }) { Text("Другой отчет") }
             for (item in options) {
                 Surface(onClick = { selected = item }, color = sage, shape = round, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
@@ -93,16 +134,15 @@ internal fun ReportPanel(model: CareModel, journal: Journal, close: () -> Unit) 
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text("Ищем калории на телефоне…")
         } else {
-            Small("Открой отчет «Худеем вместе» за неделю или месяц. В дневник попадет только выбранный итог за сегодня.")
-            if (Build.VERSION.SDK_INT >= 35) {
-                Primary("Выбрать PDF на телефоне") {
+            Small("Сделай снимок экрана со съеденными калориями в «Худеем вместе». В дневник попадет только сумма за сегодня. Картинка остается на телефоне.")
+            Primary("Выбрать скриншот", onClick = picture)
+            OutlinedButton(onClick = {
                     try { picker.launch(arrayOf("application/pdf")) }
                     catch (_: RuntimeException) { issue = "Не удалось открыть выбор файла. Можно вставить текст." }
-                }
-                Small("Подходит PDF с текстом до 16 МБ и 36 страниц. Картинки не распознаются.")
-            }
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Выбрать PDF на телефоне") }
+            Small("В PDF можно выделить число на странице. На Android 15 и новее также ищем суммы в тексте.")
             OutlinedTextField(fragment, { fragment = it.take(8000) }, Modifier.fillMaxWidth(),
-                label = { Text("Вставь текст из отчета") }, minLines = 2, maxLines = 5)
+                label = { Text("Вставь число или текст отчета") }, minLines = 2, maxLines = 5)
             OutlinedButton({ read { fragment } }, enabled = fragment.isNotBlank()) { Text("Найти суммы") }
             issue?.let { Text(it) }
         }

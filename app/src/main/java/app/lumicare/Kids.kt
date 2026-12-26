@@ -36,7 +36,8 @@ internal data class KidsDay(
     val meals: List<String> = emptyList(),
     val drinks: List<String> = emptyList(),
     val checked: Set<String> = emptySet(),
-    val stars: Set<String> = emptySet()
+    val stars: Set<String> = emptySet(),
+    val completedGames: Set<String> = emptySet()
 ) {
     init {
         require(sleep == null || sleep in 0..1440)
@@ -71,12 +72,20 @@ internal data class KidsDay(
     val brushes get() = Brushing.entries.filter { it.starKey in checked }.toSet()
     fun brush(time: Brushing) = toggle(time.starKey)
 
+    // У всех мини-игр одна общая звездочка. Ее можно получить и за игру вне экрана.
+    fun finishGame(game: KidsGame): KidsDay = copy(
+        completedGames = completedGames + game.name,
+        checked = checked + KidTask.PLAY.name,
+        stars = stars + KidTask.PLAY.name
+    )
+
     fun toggle(id: String) = copy(
         checked = if (id in checked) checked - id else checked + id, stars = stars + id
     )
 }
 
 internal fun taskId(title: String) = "task/" + title.trim().lowercase()
+internal fun kidTaskKey(title: String, picture: String) = title.trim().ifEmpty { picture }
 
 @Serializable
 internal data class KidsBook(
@@ -93,9 +102,12 @@ internal data class KidsBook(
         return if (next == old) this else copy(days = days + (date.toString() to next))
     }
 
-    fun withTask(title: String, picture:String="🎨"): KidsBook {
-        val name = title.trim()
+    fun withTask(title: String, picture: String = ""): KidsBook {
+        require(picture.isEmpty() || picture in goalIcons)
+        // Для задания без текста используем сам рисунок как уникальное имя.
+        // У старых заданий имена и ключи истории остаются прежними.
+        val name = kidTaskKey(title, picture)
         require(name.length in 1..40 && tasks.none { taskId(it) == taskId(name) })
-        return copy(tasks = tasks + name,taskPictures=taskPictures+(taskId(name) to picture))
+        return copy(tasks = tasks + name, taskPictures = taskPictures + (taskId(name) to picture.ifEmpty { "🎨" }))
     }
 }

@@ -36,13 +36,16 @@ fun SafetyPanel(plan: IntakePlan, day: Day, profile: Profile?) {
             } else {
                 val perDose = Safety.amount(plan)
                 val sum = Safety.total(day, plan.substance)
-                val planned = if (plan.weekly) perDose else perDose?.times(BigDecimal(plan.times))
-                if (plan.weekly) Text("Для недельного плана учитываем одну дозу. Распределение по дням неизвестно.")
-                val period = if (plan.weekly) "За прием" else "По этому плану за сутки"
+                val planned = if (plan.flexibleWeek) perDose else perDose?.times(BigDecimal(plan.times))
+                if (plan.flexibleWeek) Text("Для недельного плана учитываем одну дозу. Распределение по дням неизвестно.")
+                val period = if (plan.flexibleWeek) "За прием" else "В день приема по плану"
                 if (planned != null) Text("$period - ${planned.display()} ${item.unit}")
                 if (sum != null) Text("В отметках за день по всем планам - ${sum.display()} ${item.unit}")
                 if (planned == null || sum == null) Text("Часть единиц не распознана. Сравнение неполное.", color = warningColor)
-                if (age != null && age < 19) {
+                if (item.usLimit == null) {
+                    Text("Для этого вещества в дневнике нет числового предела. Обсуди дозу с врачом или фармацевтом.")
+                    if (plan.substance in setOf("B7", "K")) Text(item.scope, color = warningColor)
+                } else if (age != null && age < 19) {
                     Text("До 19 лет взрослые уровни не подходят. Дозировку и срок обсуди с врачом.", color = warningColor)
                 } else {
                     val levels = when {
@@ -51,7 +54,7 @@ fun SafetyPanel(plan: IntakePlan, day: Day, profile: Profile?) {
                     }
                     Text("Верхний уровень в США для взрослых за сутки - $levels. ${item.scope}")
                     if (item.efsa != null) Text("В Европе EFSA указывает более низкий уровень - ${item.efsa} ${item.unit} в сутки.")
-                    if (plan.substance in setOf("Ca", "Cu", "Fe", "I", "Mg", "Se", "Zn")) {
+                    if (plan.substance in Safety.minerals) {
                         Text("Сравнивай массу самого элемента, указанную на этикетке. Масса его соли отличается.")
                     }
                     if (planned != null) Safety.warning(plan.substance, planned, profile)?.let {
@@ -61,7 +64,8 @@ fun SafetyPanel(plan: IntakePlan, day: Day, profile: Profile?) {
                         Text("По отметкам. $it", color = warningColor, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                Text("Уровень относится к регулярному потреблению. Приложение учитывает только отмеченные дозы выбранного вещества. Еда и скрытые компоненты комплексов в сумму не входят.")
+                if (item.usLimit != null) Text("Уровень относится к регулярному потреблению.")
+                Text("Приложение учитывает только отмеченные дозы выбранного вещества. Еда и скрытые компоненты комплексов в сумму не входят.")
             }
             if (profile == null || profile.pregnant || profile.nursing) {
                 Text("При беременности, кормлении грудью и для детей дозы нужно отдельно обсуждать с врачом.")
@@ -114,7 +118,7 @@ private fun SafetyLookup(plan: IntakePlan, item: Nutrient?) {
     var result by remember { mutableStateOf<SafetyResult?>(null) }
     var linkFailed by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(plan.name.takeIf(SafetyOnline::validName).orEmpty()) }
-    OutlinedButton(onClick = { consent = true }, enabled = !busy) {
+    if (item == null || item.usLimit != null) OutlinedButton(onClick = { consent = true }, enabled = !busy) {
         Text(when {
             busy -> "Идет поиск…"
             item != null -> "Сверить предел с NIH"

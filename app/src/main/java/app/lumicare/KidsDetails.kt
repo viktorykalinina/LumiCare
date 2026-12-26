@@ -1,6 +1,5 @@
 package app.lumicare
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,7 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlin.random.Random
+import java.time.LocalDate
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.sp
@@ -25,8 +25,6 @@ internal val kidFood = linkedMapOf("Каша" to "🥣","Фрукты" to "🍎"
     "Овощи" to "🥕","Омлет" to "🍳","Рис" to "🍚","Хлеб" to "🍞","Рыба" to "🐟","Макароны" to "🍝")
 internal val kidDrinks = linkedMapOf("Вода" to "💧","Чай" to "🍵","Молоко" to "🥛",
     "Компот" to "🍒","Какао" to "☕","Сок" to "🍊")
-private val symbols = listOf("🎨" to "Краски","📚" to "Книги","⚽" to "Мяч","🎵" to "Музыка",
-    "🛁" to "Ванна","🌻" to "Цветок","🐶" to "Собака","👕" to "Футболка")
 
 @Composable
 internal fun Sticker(value:String, text:String?=null) {
@@ -37,16 +35,13 @@ internal fun Sticker(value:String, text:String?=null) {
 
 @Composable
 internal fun KidsDetail(
-    task: KidTask, day: KidsDay, close: () -> Unit, save: ((KidsDay) -> KidsDay) -> Unit
+    task: KidTask, day: KidsDay, date: LocalDate, today: Boolean, close: () -> Unit, save: ((KidsDay) -> KidsDay) -> Unit
 ) {
     when (task) {
         KidTask.TEETH -> BrushDialog(day.brushes,close) { time -> save { it.brush(time) }; close() }
         KidTask.SLEEP -> SleepTime(day,close,save)
         KidTask.FOOD, KidTask.DRINK -> KidsMenu(task, day, close, save)
-        KidTask.PLAY -> CatchStar(KidTask.PLAY.name in day.checked, close) { played ->
-            save { if ((KidTask.PLAY.name in it.checked) == played) it else it.toggle(KidTask.PLAY.name) }
-            close()
-        }
+        KidTask.PLAY -> KidsGames(day, date, today, close, save)
         else -> Unit
     }
 }
@@ -146,77 +141,31 @@ private fun KidsMenu(task: KidTask, day: KidsDay, close: () -> Unit, save: ((Kid
 }
 
 @Composable
-private fun CatchStar(played: Boolean, close: () -> Unit, finish: (Boolean) -> Unit) {
-    var star by remember { mutableIntStateOf(Random.nextInt(6)) }
-    var caught by remember { mutableIntStateOf(0) }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Поймай звездочку!") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(when (caught) {
-                    0 -> "Коснись звездочки три раза. Смотри, куда она перелетит!"
-                    1 -> "Отлично! Еще две!"
-                    else -> "Ура! Еще одна!"
-                })
-                repeat(2) { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        repeat(3) { column ->
-                            val index = row * 3 + column
-                            val target = star == index
-                            Box(Modifier.weight(1f).height(68.dp)
-                                .background(if (target) Color(0xFFFFE6A0) else sage, round),
-                                contentAlignment = Alignment.Center) {
-                                if (target) IconButton(onClick = {
-                                    if (caught == 2) finish(true)
-                                    else {
-                                        star = (star + Random.nextInt(1, 6)) % 6
-                                        caught++
-                                    }
-                                }, modifier = Modifier.fillMaxSize()) {
-                                    Icon(Icons.Rounded.Star, "Поймать звезду", Modifier.size(42.dp), tint = Color(0xFFBD6800))
-                                } else Icon(Icons.Rounded.LocalFlorist, null, tint = pine.copy(alpha = .7f))
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { finish(!played) }) {
-            Text(if (played) "Убрать отметку" else "Отметить другую игру")
-        } },
-        dismissButton = { TextButton(onClick = close) { Text("Назад") } }
-    )
-}
-
-@Composable
-internal fun NewKidsTask(tasks: List<String>, close: () -> Unit, save: (String,String) -> Unit) {
-    var symbol by remember { mutableStateOf(symbols.first().first) }
-    var name by remember { mutableStateOf("") }
-    val known = tasks.any { taskId(it) == taskId(name) }
+internal fun NewKidsTask(tasks: List<String>, close: () -> Unit, save: (String, String) -> Unit) {
+    var symbol by rememberSaveable { mutableStateOf("🎨") }
+    var name by rememberSaveable { mutableStateOf("") }
+    val known = tasks.any { taskId(it) == taskId(kidTaskKey(name, symbol)) }
     AlertDialog(onDismissRequest = close,
         title = { Text("Мое новое дело") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                symbols.chunked(4).forEach { group ->
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                        group.forEach { (picture,alt) ->
-                            Surface(onClick={symbol=picture},color=if(symbol==picture)sage else paper,
-                                shape=round,modifier=Modifier.weight(1f).heightIn(min=52.dp)) {
-                                Box(contentAlignment=Alignment.Center) { Sticker(picture,alt) }
-                            }
-                        }
-                    }
-                }
-            OutlinedTextField(name, { if (it.length <= 40) name = it }, Modifier.fillMaxWidth(),
-                singleLine = true, label = { Text("Название дела") }, supportingText = {
-                    if (known) Text("Уже есть на твоей полянке!")
-                })
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Выбери картинку. Имя можно не писать.")
+                GoalIconPicker(symbol) { symbol = it }
+                OutlinedTextField(name, { if (it.length <= 40) name = it }, Modifier.fillMaxWidth(),
+                    singleLine = true, label = { Text("Название по желанию") },
+                    supportingText = { if (known) Text("Уже есть на твоей полянке!") })
             }
         },
-        confirmButton = { TextButton(enabled = !known && name.isNotBlank(), onClick = { save(name.trim(),symbol) }) {
-            Text("Добавить")
-        } },
-        dismissButton = { TextButton(onClick = close) { Text("Назад") } }
+        confirmButton = {
+            Button(enabled = !known, onClick = { save(name.trim(), symbol) }) {
+                Icon(Icons.Rounded.Check, null)
+                Spacer(Modifier.width(4.dp))
+                Text("Добавить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = close) { Text("Назад") }
+        }
     )
 }

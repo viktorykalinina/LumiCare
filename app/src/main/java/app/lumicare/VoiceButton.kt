@@ -38,7 +38,7 @@ private const val NO_LOCAL = "Локальное распознавание ру
 private const val NO_MIC = "Нет доступа к микрофону. Команду можно ввести в поле."
 
 // Один сеанс на одно нажатие. Звук, промежуточный текст и команда не попадают в журнал.
-private class LocalSpeech(private val context: Context) {
+internal class LocalSpeech(private val context: Context, private val dictation: Boolean = false) {
     val supported = Build.VERSION.SDK_INT >= 31 &&
         runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
     var current by mutableStateOf<SpeechRecognizer?>(null)
@@ -79,7 +79,7 @@ private class LocalSpeech(private val context: Context) {
         try {
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
-                    if (recognizer === current) status = "Слушаю. Произнеси одну команду."
+                    if (recognizer === current) status = if (dictation) "Слушаю…" else "Слушаю. Произнеси одну команду."
                 }
                 override fun onBeginningOfSpeech() = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -87,17 +87,17 @@ private class LocalSpeech(private val context: Context) {
                 override fun onPartialResults(partialResults: Bundle?) = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
                 override fun onEndOfSpeech() {
-                    if (recognizer === current) status = "Распознаю команду…"
+                    if (recognizer === current) status = "Распознаю речь…"
                 }
                 override fun onResults(results: Bundle?) {
                     if (recognizer !== current) return
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.trim().orEmpty()
-                    if (spoken.isBlank() || spoken.length > 160) {
+                    if (spoken.isBlank() || spoken.length > (if(dictation) 8000 else 160)) {
                         stop("Попробуй повторить короткую команду.")
                     } else {
                         text = spoken
-                        stop("Распознано. $spoken. Проверь команду перед подтверждением.")
+                        stop(if(dictation) "Текст добавлен. Проверь перед сохранением." else "Распознано. $spoken. Проверь команду перед подтверждением.")
                     }
                 }
                 override fun onError(error: Int) {

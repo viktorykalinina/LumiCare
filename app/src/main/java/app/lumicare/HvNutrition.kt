@@ -1,6 +1,13 @@
 package app.lumicare
 
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.NutritionRecord
@@ -16,6 +23,17 @@ import kotlin.math.roundToInt
 internal object HvNutrition {
     const val PACKAGE_NAME = "ru.hudeem.adg"
     val permissions by lazy { setOf(HealthPermission.getReadPermission(NutritionRecord::class)) }
+
+    // Проверяется декларация пакета источника, у LumiCare права на запись нет.
+    @Suppress("DEPRECATION")
+    internal fun writerSupport(context: Context): Boolean? = try {
+        val info = context.packageManager.getPackageInfo(PACKAGE_NAME, PackageManager.GET_PERMISSIONS)
+        "android.permission.health.WRITE_NUTRITION" in info.requestedPermissions.orEmpty()
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    } catch (_: RuntimeException) {
+        null
+    }
 
     fun available(context: Context): Boolean = try {
         HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
@@ -84,5 +102,16 @@ internal object HvNutrition {
         val total = amounts.values.sum()
         check(total <= Int.MAX_VALUE)
         return total.roundToInt()
+    }
+}
+
+@Composable
+internal fun NutritionSourceHint() {
+    val app = LocalContext.current.applicationContext
+    val supported by produceState<Boolean?>(null, app) {
+        value = withContext(Dispatchers.IO) { HvNutrition.writerSupport(app) }
+    }
+    if (supported == false) {
+        Small("Установленная версия «Худеем вместе» не заявляет запись питания в Health Connect. Перенеси сумму со скриншота или из отчета. Чтение шагов и калории от тренировок не дают сумму съеденного.")
     }
 }

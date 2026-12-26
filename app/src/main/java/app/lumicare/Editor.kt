@@ -78,12 +78,19 @@ internal fun Editor(id:DialogId,model:CareModel,j:Journal,d:Day,open:(Page)->Uni
         close()
     }
     when(id) {
+        DialogId.STEPS -> StepsPanel(model,j,close)
+        DialogId.QUIT -> QuitPanel(model,j.quit,close)
+        DialogId.NOTE -> MemoPanel(model,date,close=close)
         DialogId.TEETH -> BrushDialog(d.brushes,close) { time -> model.today { it.brush(time) } }
         DialogId.INJURY -> InjuryPanel(model,close)
         DialogId.FEEL -> Popup("Самочувствие",close) {
             var selected by remember(d.symptoms){mutableStateOf(d.symptoms)}
-            Small("Можно выбрать несколько ощущений.")
-            Check("Все хорошо",selected.isEmpty()){selected=emptySet()}
+            var spirits by remember(d.spirits) { mutableStateOf(d.spirits) }
+            var energy by remember(d.energy) { mutableStateOf(d.energy) }
+            RatingRow("Настроение",spirits, listOf("Очень тяжело","Грустно","Ровно","Хорошо","Отлично")) { spirits=it }
+            RatingRow("Уровень сил",energy,listOf("Совсем нет сил","Мало сил","Есть силы","Бодро","Много энергии")) { energy=it }
+            Small("Можно оценить что-то одно. Повторное нажатие снимает оценку.")
+            Check("Без дополнительных жалоб",selected.isEmpty()){selected=emptySet()}
             Symptom.entries.forEach { option ->
                 Check(option.label, option in selected) {
                     selected=if(option in selected) selected-option else selected+option
@@ -91,8 +98,8 @@ internal fun Editor(id:DialogId,model:CareModel,j:Journal,d:Day,open:(Page)->Uni
             }
             TextButton({modal(DialogId.INJURY)}) {Text("Травма или нужна помощь")}
             Primary("Сохранить") {
-                if(d.checkedIn && selected==d.symptoms) model.advice=d.copy(confirmed=false).guidance
-                else model.today(showHelp=true) { it.copy(checkedIn=true,symptoms=selected) }
+                if(d.checkedIn && selected==d.symptoms && d.spirits==spirits && d.energy==energy) model.advice=d.copy(confirmed=false).guidance
+                else model.today(showHelp=true) { it.copy(checkedIn=true,symptoms=selected,spirits=spirits,energy=energy) }
                 close()
             }
         }
@@ -165,9 +172,11 @@ internal fun Editor(id:DialogId,model:CareModel,j:Journal,d:Day,open:(Page)->Uni
         }
         DialogId.HABIT -> Popup("Своя цель",close) {
             OutlinedTextField(value,{if(it.length<=40)value=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Название")})
+            var icon by rememberSaveable { mutableStateOf("🎯") }
+            GoalIconPicker(icon) { icon=it }
             val name=value.trim()
             Primary("Добавить", name.isNotBlank() && g.habits.none{it.equals(name,true)}) {
-                changeGoals {it.copy(habits=(it.habits+name).distinct())}
+                changeGoals {it.copy(habits=(it.habits+name).distinct(),habitIcons=it.habitIcons+(name to icon))}
             }
         }
         DialogId.GOALS -> Popup("Цели на день",close) {
@@ -175,18 +184,30 @@ internal fun Editor(id:DialogId,model:CareModel,j:Journal,d:Day,open:(Page)->Uni
             var move by rememberSaveable{ mutableStateOf(g.minutes.toString()) }
             var food by rememberSaveable{ mutableStateOf(g.estimateFood) }
             var habits by remember{ mutableStateOf(g.habits) }
+            var pictures by remember { mutableStateOf(g.habitIcons) }
+            var editing by remember { mutableStateOf<String?>(null) }
             Small("Выбери удобный ритм. Стартовые значения служат для игры и не являются медицинскими нормами.")
             NumberField("Вода, стаканы",water,2){water=it}
             Check("Примерно учитывать воду из еды",food){food=!food}
             NumberField("Движение, минуты",move,4){move=it}
-            for (habit in habits) Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(habit, Modifier.weight(1f)); IconButton({habits=habits-habit}) {Icon(Icons.Rounded.RemoveCircleOutline,"Убрать $habit")}
+            for (habit in habits) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    IconButton({ editing=if(editing==habit) null else habit }) {
+                        GoalIcon(pictures[habit] ?: "🎯")
+                    }
+                    TextButton({editing=habit},Modifier.weight(1f)) { Text(habit) }
+                    IconButton({habits=habits-habit}) {Icon(Icons.Rounded.RemoveCircleOutline,"Убрать $habit")}
+                }
+                if (editing==habit) GoalIconPicker(pictures[habit] ?: "🎯") {
+                    pictures=pictures+(habit to it)
+                    editing=null
+                }
             }
             val cups=water.toIntOrNull() ?: 0
             val minutes=move.toIntOrNull() ?: 0
             if(cups !in 1..30 || minutes !in 1..1440) Small("От 1 до 30 стаканов и от 1 до 1440 минут.")
             Primary("Сохранить",cups in 1..30 && minutes in 1..1440) {
-                changeGoals {it.copy(glasses=cups,minutes=minutes,estimateFood=food,habits=habits)}
+                changeGoals {it.copy(glasses=cups,minutes=minutes,estimateFood=food,habits=habits,habitIcons=pictures.filterKeys { key -> key in habits })}
             }
         }
         DialogId.CONNECTION -> Connection(model,j,close)
@@ -218,8 +239,9 @@ private fun Connection(model:CareModel,j:Journal,close:()->Unit) {
         catch (_:Exception) { model.advice=listOf("Не удалось открыть приложение. Проверь установку и разрешения.") }
     }
     Popup("Худеем вместе",close) {
+        NutritionSourceHint()
         Small("Если «Худеем вместе» поддерживает запись питания в Health Connect, включи ее там. Затем разреши чтение здесь. Загружается сумма съеденных калорий за сегодня.")
-        Small("При возврате дневной итог заменяет ручной подсчет. Когда источник пуст, останутся ручные записи. Норму определяет только анкета LumiCare.")
+        Small("При возврате дневной итог заменяет ручной подсчет. Если новых данных нет, прежний итог сохранится. Норму определяет только анкета LumiCare.")
         Text(model.sync.text,color=pine,fontWeight=FontWeight.Medium)
         if (model.sync==Sync.MISSING && android.os.Build.VERSION.SDK_INT<34) {
             TextButton({launch(Intent(Intent.ACTION_VIEW,"https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata".toUri()))}) {Text("Открыть Health Connect в Google Play")}
@@ -232,7 +254,7 @@ private fun Connection(model:CareModel,j:Journal,close:()->Unit) {
             } catch (_:Exception) {model.status(Sync.MISSING)}
         }
         if (j.profile?.gentle != true) {
-            OutlinedButton({report=true},Modifier.fillMaxWidth().heightIn(min=50.dp)) { Text("Перенести итог из отчета") }
+            OutlinedButton({report=true},Modifier.fillMaxWidth().heightIn(min=50.dp)) { Text("Перенести из скриншота или отчета") }
         }
         TextButton({launch(context.packageManager.getLaunchIntentForPackage(HvNutrition.PACKAGE_NAME))}) {Text("Открыть «Худеем вместе»")}
         if(HvNutrition.available(context)) TextButton({
@@ -245,7 +267,7 @@ private fun Connection(model:CareModel,j:Journal,close:()->Unit) {
 @Composable
 fun Privacy() {
     Text("Дневник и доступ")
-    Small("Данные шифруются на устройстве. Health Connect с отдельного согласия дает доступ к питанию из «Худеем вместе» и ко сну. Статистика использования нужна для подбора пауз экрана. В дневник попадают подтвержденные интервалы сна. Его можно отозвать в настройках Android. Отключение импорта сохраняет прошлые дни.")
+    Small("Данные шифруются на устройстве. Health Connect с отдельного согласия позволяет читать питание из «Худеем вместе», шаги и сон. Шаги, личные заметки и история курения остаются на устройстве. Статистика использования нужна для подбора пауз экрана. В дневник попадают подтвержденные интервалы сна. Его можно отозвать в настройках Android. Отключение импорта сохраняет прошлые дни.")
     Small("Голосовые команды распознаются на устройстве. Снимки обрабатываются локально. Снимок камеры удаляется после обработки, исходник в галерее остается. Место для освещения, отметки травм и детский дневник хранятся только на этом устройстве.")
     Small("Поиск по твоему запросу обращается к NIH, openFDA или Open Food Facts. При подключении Google Диска дневник, анкета и итоги питания сохраняются в папке приложения без дополнительного сквозного шифрования. Синхронизацию можно отключить. Местные данные стираются отдельно.")
     Text("Как считаем")

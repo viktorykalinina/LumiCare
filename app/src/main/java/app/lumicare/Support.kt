@@ -16,13 +16,18 @@ internal fun Journal.mood(date: LocalDate, now: Long = System.currentTimeMillis(
         medicationAlerts(date).isNotEmpty() -> Mood.TOO_MUCH
         lastCare != null && now-lastCare in 0L..60_000L -> Mood.DELIGHT
         day.symptoms.isNotEmpty() -> day.mood
-        day.alcohol.any { it.recent() } -> Mood.DIZZY
+        day.alcohol.any { it.recentAt(now) } -> Mood.DIZZY
         hangover(date) -> Mood.RECOVERY
         day.below || day.above -> day.mood
         day.sleepMood() != null -> day.sleepMood()!!
+        day.spirits == 1 -> Mood.HUG
+        day.energy == 1 -> Mood.QUIET
+        day.spirits == 2 -> Mood.SAD
+        day.energy == 2 -> Mood.COZY
+        quit?.held(now) != null -> Mood.THOUGHT
         lastCare != null -> Mood.DELIGHT
         bath != null && bath <= date.minusDays(4).toString() && day.mood == Mood.CALM -> Mood.DUSTY
-        else -> day.mood
+        else -> reactions(date,now).firstOrNull()?.mood ?: day.mood
     }
 }
 

@@ -20,11 +20,14 @@ enum class Sync(val text: String) {
     OFF("Импорт выключен"),
     BUSY("Читаем данные за сегодня…"),
     READY("Данные за сегодня обновлены"),
-    EMPTY("За сегодня нет данных о питании. Проверь запись питания в Health Connect для «Худеем вместе»."),
+    EMPTY("В Health Connect нет калорий из «Худеем вместе» за сегодня. Прежний итог сохранен. Можно выбрать скриншот или отчет."),
     MISSING("Health Connect недоступен. На Android 9-13 его можно установить из Google Play. На Android 14 и новее проверь системные обновления."),
     DENIED("Нет доступа к питанию. Разреши чтение в Health Connect."),
     FAILED("Не удалось обновить данные. Сохранен предыдущий итог.")
 }
+
+internal fun Journal.refreshNutrition(target: LocalDate, total: Int?): Journal =
+    if (!linked || total == null) this else update(target) { it.withImport(total) }
 
 class CareModel(app: Application) : AndroidViewModel(app) {
     private val store = JournalStore(app)
@@ -51,6 +54,50 @@ class CareModel(app: Application) : AndroidViewModel(app) {
             catch(_:Exception) {error="Отметка не сохранена. Попробуй перечитать данные."}
         }
     }
+    var stepStatus by mutableStateOf(StepStatus.OFF)
+        private set
+    private var stepJob: Job? = null
+
+    fun stepStatus(value: StepStatus) { stepStatus = value }
+    fun stopSteps() { stepJob?.cancel() }
+    fun setStepsLinked(enabled: Boolean) {
+        stopSteps()
+        if (!enabled) stepStatus = StepStatus.OFF
+        save { it.copy(stepsLinked = enabled) }
+    }
+
+    fun refreshSteps() {
+        stopSteps()
+        if (journal?.stepsLinked != true) return
+        val target = date
+        stepJob = viewModelScope.launch {
+            val app = getApplication<Application>()
+            stepStatus = StepStatus.BUSY
+            try {
+                if (!StepsSource.available(app)) {
+                    stepStatus = StepStatus.MISSING
+                    return@launch
+                }
+                val total = withContext(Dispatchers.IO) {
+                    if (!StepsSource.permitted(app)) throw SecurityException()
+                    StepsSource.read(app, target)
+                }
+                if (target != date || target != LocalDate.now()) return@launch
+                if (total == null) stepStatus = StepStatus.EMPTY
+                else {
+                    val ok = change { current ->
+                        if (!current.stepsLinked) current
+                        else current.update(target) { it.copy(steps = total) }
+                    }
+                    if (journal?.stepsLinked == true)
+                        stepStatus = if (ok) StepStatus.READY else StepStatus.FAILED
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: SecurityException) { stepStatus = StepStatus.DENIED }
+            catch (_: Exception) { stepStatus = StepStatus.FAILED }
+        }
+    }
+
     private var fetch: Job? = null
     var journal by mutableStateOf<Journal?>(null)
         private set
@@ -84,6 +131,21 @@ class CareModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal var highlight by mutableStateOf<Reaction?>(null)
+        private set
+    private var resetHighlight: Job? = null
+
+    private fun react(before: Journal, next: Journal) {
+        val now = System.currentTimeMillis()
+        val added = next.reactions(date,now) - before.reactions(date,now).toSet()
+        resetHighlight?.cancel()
+        highlight = added.firstOrNull()
+        if (highlight != null) resetHighlight = viewModelScope.launch {
+            kotlinx.coroutines.delay(10_000)
+            highlight = null
+        }
+    }
+
     private suspend fun change(edit: (Journal) -> Journal): Boolean = mutex.withLock {
         val before = journal ?: return@withLock false
         try {
@@ -92,7 +154,8 @@ class CareModel(app: Application) : AndroidViewModel(app) {
                     store.update { original -> edit(original).markChanges(original) }
                 }
                 journal = next
-                if (next != before) CloudSync.changed(getApplication())
+                if (next != before) react(before,next)
+                if (next != before && next.forCloud() != before.forCloud()) CloudSync.changed(getApplication())
             }
             true
         } catch (e: CancellationException) { throw e }
@@ -128,7 +191,7 @@ class CareModel(app: Application) : AndroidViewModel(app) {
                     old.alcohol.size < day.alcohol.size -> snapshot.alcoholWarnings(target).also {
                         Reminders.tip(context, "alcohol", DRINK_TIP)
                     }
-                    day.symptoms != old.symptoms || old.checkedIn != day.checkedIn -> day.copy(confirmed=false).guidance.also {
+                    day.symptoms != old.symptoms || old.checkedIn != day.checkedIn || day.energy != old.energy || day.spirits != old.spirits -> day.copy(confirmed=false).guidance.also {
                         if (it.isNotEmpty()) Reminders.tip(context, "health", "Если тебе плохо, обратись за медицинской помощью. При резком ухудшении вызови экстренную помощь.")
                     }
                     day.confirmed -> (day.copy(symptoms=emptySet()).guidance + snapshot.foodAdvice(target)).also {
@@ -146,6 +209,7 @@ class CareModel(app: Application) : AndroidViewModel(app) {
             date = now
             advice = emptyList()
             refresh()
+            refreshSteps()
         }
     }
 
@@ -177,8 +241,7 @@ class CareModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (target != date || target != LocalDate.now()) return@launch
                 val ok = change { current ->
-                    if (!current.linked) current
-                    else current.update(target) { it.withImport(total) }
+                    current.refreshNutrition(target,total)
                 }
                 sync = when {
                     !ok -> Sync.FAILED

@@ -130,6 +130,7 @@ fun KidsScreen(onExit: () -> Unit) {
             val day = book.day(date)
             val mood = when {
                 happy -> Mood.DELIGHT
+                day.completedGames.isNotEmpty() -> Mood.PLAY
                 day.stars.isNotEmpty() -> Mood.BRIGHT
                 else -> Mood.CALM
             }
@@ -176,17 +177,23 @@ fun KidsScreen(onExit: () -> Unit) {
             Text("Мои дела", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = forest)
             book.tasks.forEach { name ->
                 val id = taskId(name)
+                val symbol = book.taskPictures[id] ?: "🎨"
+                val iconOnly = name == symbol
+                val label = if (iconOnly) goalIconTitle(symbol) else name
                 Row(Modifier.fillMaxWidth().background(Color.White, round).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Surface(onClick={ record { it.toggle(id) } },modifier=Modifier.weight(1f)) {
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            Sticker(book.taskPictures[id] ?: "🎨")
-                            Text(name,Modifier.weight(1f),color=forest)
-                            Checkbox(checked=id in day.checked,onCheckedChange=null)
+                    Surface(checked = id in day.checked, onCheckedChange = { record { it.toggle(id) } },
+                        modifier = Modifier.weight(1f).heightIn(min = 62.dp), color = Color.White, shape = round) {
+                        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PictureSymbol(symbol, if (iconOnly) label else null, size = if (iconOnly) 42 else 34)
+                            if (iconOnly) Spacer(Modifier.weight(1f))
+                            else Text(name, Modifier.weight(1f), color = forest)
+                            Checkbox(checked = id in day.checked, onCheckedChange = null)
                         }
                     }
                     if (id in day.stars) Icon(Icons.Rounded.Star, "Звезда", tint = Color(0xFFF0A713))
-                    IconButton(onClick = { removing = name }) { Icon(Icons.Rounded.Close, "Убрать дело $name") }
+                    IconButton(onClick = { removing = name }) { Icon(Icons.Rounded.Close, "Убрать дело $label") }
                 }
             }
             OutlinedButton(onClick = { addTask = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
@@ -198,7 +205,7 @@ fun KidsScreen(onExit: () -> Unit) {
     }
     if (book != null) {
         detail?.let { task ->
-            KidsDetail(task, book.day(date), close = { detail = null }, save = ::record)
+            KidsDetail(task, book.day(date), date, date == today, close = { detail = null }, save = ::record)
         }
         if (addTask) NewKidsTask(book.tasks, close = { addTask = false }) { name,picture ->
             model.save { it.withTask(name,picture) }
@@ -233,7 +240,7 @@ private fun KidTile(task: KidTask, day: KidsDay, modifier: Modifier, click: () -
         KidTask.DRINK -> day.drinks.joinToString().ifEmpty { "Что пил?" }
         KidTask.TEETH -> brushLabel(day.brushes)
         KidTask.HELP -> if (task.name in day.checked) "Готово!" else "Отметить"
-        KidTask.PLAY -> if (task.name in day.checked) "Еще поиграем?" else "Поймай звезду!"
+        KidTask.PLAY -> if (task.name in day.checked) "Здорово!" else "Счет, пары, узоры"
     }
     Surface(onClick = click, color = background, shape = round, modifier = modifier) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp),

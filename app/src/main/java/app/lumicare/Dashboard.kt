@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -52,7 +53,33 @@ internal fun Home(model:CareModel, j:Journal, date:LocalDate, open:(Page)->Unit,
         }
     }
     val mark=model.injuries.takeIf { it.visible }?.records?.get(date.toString())
-    Meadow(d,look,if(mark!=null && wellbeing in listOf(Mood.CALM,Mood.BRIGHT)) Mood.SICK else wellbeing, mark)
+    val reactions = remember(j,date,minute) { j.reactions(date) }
+    var chosen by remember(j,date) { mutableStateOf<Reaction?>(null) }
+    LaunchedEffect(chosen) {
+        if (chosen != null) {
+            kotlinx.coroutines.delay(10000)
+            chosen = null
+        }
+    }
+    val state = when {
+        wellbeing == Mood.TOO_MUCH -> wellbeing
+        chosen!=null -> chosen!!.mood
+        mark!=null && d.symptoms.isEmpty() -> Mood.SICK
+        wellbeing in listOf(Mood.SICK,Mood.HURT,Mood.SAD,Mood.DIZZY,Mood.RECOVERY,Mood.HUG,Mood.QUIET,Mood.FULL) -> wellbeing
+        model.highlight != null && model.highlight in reactions -> model.highlight!!.mood
+        else -> wellbeing
+    }
+    Meadow(d,look,state,mark,j.quit?.held(System.currentTimeMillis()))
+    if (reactions.size>1 && wellbeing!=Mood.TOO_MUCH) {
+        LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            items(reactions) { reaction ->
+                FilterChip(selected=state==reaction.mood && (chosen==null || chosen==reaction),
+                    onClick={ chosen=if(chosen==reaction) null else reaction },
+                    label={Text(reaction.label)},shape=round)
+            }
+        }
+    }
+    if (j.quit!=null) QuitTile(j.quit) { modal(DialogId.QUIT) }
     val help = remember(j,date) { j.help(date) }
     if (help.isNotEmpty()) {
         Row(Modifier.fillMaxWidth().clip(round).background(rose).clickable { model.advice=help }
@@ -88,6 +115,9 @@ internal fun Home(model:CareModel, j:Journal, date:LocalDate, open:(Page)->Unit,
     GoalRow("Движение", if (d.rest) "День отдыха" else "${d.minutes} из ${g.minutes} мин",
         Icons.AutoMirrored.Rounded.DirectionsWalk,pine,sage, if (d.rest) 1f else d.minutes.toFloat()/g.minutes,
         {modal(DialogId.MOVE)}, "Добавить движение", {modal(DialogId.MOVE)})
+    GoalRow("Шаги",d.steps?.let { "$it из ${g.steps}" } ?: if(j.stepsLinked) model.stepStatus.text else "Подключить шагомер",
+        Icons.AutoMirrored.Rounded.DirectionsRun,plum,lilac,d.steps?.toFloat()?.div(g.steps),
+        {modal(DialogId.STEPS)},"Открыть шаги",{modal(DialogId.STEPS)},Icons.Rounded.ChevronRight)
     Tile("Сон", if (d.sleep.isEmpty()) "Записать или найти периоды" else durationText(d.slept),
         Icons.Rounded.Bedtime,plum,lilac) {open(Page.SLEEP)}
     val scope=rememberCoroutineScope()
@@ -102,7 +132,7 @@ internal fun Home(model:CareModel, j:Journal, date:LocalDate, open:(Page)->Unit,
         model.today { it.copy(washedAt=if(it.washedAt==null) System.currentTimeMillis() else null) }
         if(d.washedAt==null) scope.launch { scroll.animateScrollTo(0) }
     }
-    Tile("Чистка зубов", brushLabel(d.brushes), Icons.Rounded.Brush,plum,lilac) {modal(DialogId.TEETH)}
+    Tile("Чистка зубов", brushLabel(d.brushes), Icons.Rounded.Face,plum,lilac,customIcon={ KidPicture("TEETH",Modifier.size(36.dp)) }) {modal(DialogId.TEETH)}
     Tile("Уборка",d.tidiedAt?.let { "Сегодня в ${atTime(it)}" } ?: "Даже одно маленькое дело",
         Icons.Rounded.AutoAwesome,ochre,rose,
         if(d.tidiedAt==null) Icons.Rounded.Add else Icons.Rounded.CheckCircle) {
@@ -112,7 +142,8 @@ internal fun Home(model:CareModel, j:Journal, date:LocalDate, open:(Page)->Unit,
     for (habit in g.habits) {
         val achieved = habit in d.done
         Tile(habit,null,Icons.Rounded.AutoAwesome,plum,lilac,
-            if (achieved) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked) {
+            if (achieved) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            customIcon={ GoalIcon(g.habitIcons[habit] ?: "🎯") }) {
             model.today { it.toggle(habit) }
         }
     }
@@ -120,8 +151,10 @@ internal fun Home(model:CareModel, j:Journal, date:LocalDate, open:(Page)->Unit,
         Icon(Icons.Rounded.Add,null,Modifier.size(20.dp)); Text(" Своя цель")
     }
     Section("Другие записи")
-    val plans = j.plans.count { it.active(date) }
-    Tile("Витамины и лекарства",if(plans==0) "Настроить расписание" else "Активных курсов: $plans · Отметок: ${d.intakes.size}",
+    Tile("Личный дневник","Написать или продиктовать",Icons.Rounded.EditNote) { modal(DialogId.NOTE) }
+    if(j.quit == null) QuitTile(null) { modal(DialogId.QUIT) }
+    val plans = j.plans.count { it.scheduled(date) }
+    Tile("Витамины и лекарства",if(j.plans.isEmpty()) "Настроить расписание" else "Курсов на сегодня · $plans, отметок · ${d.intakes.size}",
         Icons.Rounded.Medication,plum,lilac) {open(Page.COURSES)}
     Tile("Травма и поддержка","Отметить ушиб или найти помощь", Icons.Rounded.Healing) {modal(DialogId.INJURY)}
     Tile("Алкоголь", if (d.alcohol.isEmpty()) "По названию и фото" else "Записей за день: ${d.alcohol.size}",
@@ -129,7 +162,11 @@ internal fun Home(model:CareModel, j:Journal, date:LocalDate, open:(Page)->Unit,
     if (j.profile==null) Tile("Моя анкета","Узнать личный ориентир по питанию",Icons.Rounded.AssignmentInd) { open(Page.PROFILE) }
 }
 
-fun Day.feeling() = if (!checkedIn) "Нет отметки" else symptoms.joinToString(" · ") { it.label }.ifBlank { "Все хорошо" }
+fun Day.feeling() = if (!checkedIn) "Нет отметки" else buildList {
+    spirits?.let { add("Настроение $it/5") }
+    energy?.let { add("Силы $it/5") }
+    symptoms.forEach { add(it.label) }
+}.joinToString(" · ").ifEmpty { "Все хорошо" }
 internal fun durationText(minutes:Int) = "${minutes / 60} ч ${minutes % 60} мин"
 internal fun atTime(ms:Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
 fun Day.waterText() = (if (foodWater>0) "≈ " else "") + "${glasses(water)} из ${goals.glasses} ст."
@@ -158,9 +195,12 @@ private fun GoalRow(title:String,subtitle:String, icon:ImageVector,tint:Color,fi
 }
 
 @Composable
-internal fun History(model:CareModel,j:Journal) {
+internal fun History(model:CareModel,j:Journal,modal:(DialogId)->Unit) {
     Heading("Дневник")
-    val dates = j.days.keys.sortedDescending()
+    Tile("Новая заметка","Текст или диктовка",Icons.Rounded.EditNote,actionIcon=Icons.Rounded.Add) { modal(DialogId.NOTE) }
+    var editing by remember { mutableStateOf<Pair<String,Memo>?>(null) }
+    editing?.let { (key,note) -> MemoPanel(model,LocalDate.parse(key),note) { editing=null } }
+    val dates = (j.days.keys+j.notes.keys).sortedDescending()
     var limit by rememberSaveable { mutableIntStateOf(14) }
     var delete by rememberSaveable { mutableStateOf<String?>(null) }
     if (dates.isEmpty()) {
@@ -169,7 +209,7 @@ internal fun History(model:CareModel,j:Journal) {
         }
     }
     dates.take(limit).forEach { key ->
-        val d = j.days.getValue(key)
+        val d = j.days[key] ?: Day(j.goals)
         Surface(Modifier.fillMaxWidth(),shape=round) {
             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
@@ -177,6 +217,19 @@ internal fun History(model:CareModel,j:Journal) {
                         Modifier.weight(1f),fontWeight=FontWeight.Bold)
                     IconButton({delete=key}) { Icon(Icons.Rounded.DeleteOutline,"Удалить за $key",tint=muted) }
                 }
+                j.notes[key].orEmpty().asReversed().forEach { note ->
+                    Surface(onClick={editing=key to note},color=paper,shape=round,modifier=Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp)) {
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Small(atTime(note.time),Modifier.weight(1f))
+                                Icon(Icons.Rounded.Edit,"Изменить заметку",Modifier.size(20.dp),tint=pine)
+                            }
+                            Text(note.text)
+                        }
+                    }
+                }
+                if (key !in j.days) return@Column
+                d.steps?.let { Small("Шаги · $it из ${d.goals.steps}") }
                 Small("Вода и напитки · ${d.waterText()}")
                 Small(if (d.rest) "Отдых" else "Движение · ${d.minutes} мин")
                 if (d.sleep.isNotEmpty()) Small("Сон · ${durationText(d.slept)}")
@@ -188,7 +241,7 @@ internal fun History(model:CareModel,j:Journal) {
                 if (j.profile?.gentle==true && (d.kcal>0 || d.ate)) Small("Еда отмечена")
                 if (d.checkedIn) Small(d.feeling())
                 if (d.done.isNotEmpty()) Small(d.done.joinToString(" · "))
-                d.intakes.forEach { Small("${it.time} · ${it.plan.name} · ${it.plan.dose.asDose()} ${it.plan.unit}") }
+                d.intakes.forEach { Small("${it.time} · ${it.plan.name} · ${it.doseLabel}") }
                 d.alcohol.forEach { Small("${it.name} · ${it.ml} мл") }
             }
         }
@@ -196,8 +249,8 @@ internal fun History(model:CareModel,j:Journal) {
     if (dates.size > limit) TextButton({limit+=14}) { Text("Еще дни") }
     delete?.let { key ->
         Popup("Удалить записи дня?",{delete=null}) {
-            Text("Все записи за $key будут удалены при следующей синхронизации и на других устройствах. Импорт за сегодня может появиться снова.")
-            Primary("Удалить") { model.save { it.copy(days=it.days-key) }; delete=null }
+            Text("Записи и заметки за $key будут удалены с телефона. Данные, включенные в синхронизацию, удалятся и на других устройствах. Импорт за сегодня может появиться снова.")
+            Primary("Удалить") { model.save { it.copy(days=it.days-key, notes=it.notes-key) }; delete=null }
         }
     }
 }
@@ -214,6 +267,7 @@ internal fun Options(model:CareModel,j:Journal,open:(Page)->Unit,modal:(DialogId
         model.advice=p.notes
     }
     Tile("Цели на день","Вода, движение, привычки",Icons.Rounded.Flag) { modal(DialogId.GOALS) }
+    Tile("Шаги",model.stepStatus.text,Icons.AutoMirrored.Rounded.DirectionsRun) {modal(DialogId.STEPS)}
     Tile("Худеем вместе",model.sync.text,Icons.Rounded.Sync,plum,lilac) {modal(DialogId.CONNECTION)}
     ReminderPanel()
     LightingPanel()

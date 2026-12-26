@@ -95,7 +95,7 @@ class PermissionsRationaleActivity : ComponentActivity() {
 }
 
 internal enum class Page { HOME, HISTORY, OPTIONS, PHOTO, PROFILE, CLOSET, COURSES, ALCOHOL, SLEEP }
-internal enum class DialogId { WATER, MEAL, MOVE, FEEL, GOALS, HABIT, CONNECTION, ABOUT, CLEAR, INJURY, TEETH }
+internal enum class DialogId { WATER, MEAL, MOVE, FEEL, GOALS, HABIT, CONNECTION, ABOUT, CLEAR, INJURY, TEETH, STEPS, QUIT, NOTE }
 
 @Composable
 private fun CareApp(enterKids:()->Unit,model: CareModel = viewModel()) {
@@ -115,6 +115,10 @@ private fun CareApp(enterKids:()->Unit,model: CareModel = viewModel()) {
     val date = model.date
     val day = j?.day(date)
     var minute by remember { mutableLongStateOf(System.currentTimeMillis()/60000) }
+    LifecycleResumeEffect(j?.stepsLinked) {
+        model.refreshSteps()
+        onPauseOrDispose { model.stopSteps() }
+    }
     LifecycleResumeEffect(j?.linked) {
         model.rollover()
         model.refresh()
@@ -188,7 +192,7 @@ private fun CareApp(enterKids:()->Unit,model: CareModel = viewModel()) {
                             verticalArrangement=Arrangement.spacedBy(11.dp)) {
                             when (tab) {
                                 Page.HOME -> Home(model,j,date,open,modal,minute,scroll)
-                                Page.HISTORY -> History(model,j)
+                                Page.HISTORY -> History(model,j,modal)
                                 else -> Options(model,j,open,modal,enterKids)
                             }
                         }
@@ -227,11 +231,11 @@ fun Primary(text: String, enabled: Boolean = true, onClick: () -> Unit) {
 
 @Composable
 fun Tile(title:String, subtitle:String?, icon:ImageVector, tint:Color=pine, fill:Color=sage,
-         actionIcon:ImageVector=Icons.Rounded.ChevronRight, onClick:()->Unit) {
+         actionIcon:ImageVector=Icons.Rounded.ChevronRight, customIcon: (@Composable () -> Unit)? = null, onClick:()->Unit) {
     Row(Modifier.fillMaxWidth().clip(round).background(Color.White).clickable(onClick=onClick)
         .padding(horizontal=14.dp,vertical=13.dp), verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        BadgeIcon(icon,tint,fill)
+        if (customIcon == null) BadgeIcon(icon,tint,fill) else Box(Modifier.size(44.dp).background(fill,CircleShape),contentAlignment=Alignment.Center) { customIcon() }
         Column(Modifier.weight(1f)) {
             Text(title,fontWeight=FontWeight.SemiBold)
             subtitle?.let { Small(it) }

@@ -98,6 +98,11 @@ private fun excerpt(header: String, line: String, index: Int): String {
 
 /** Локальные варианты для ручного выбора. Дату и съеденную сумму подтверждает владелец. */
 internal fun reportOptions(text: String): List<ReportOption> {
+    // Выделенная в источнике ячейка без заголовка. Только целое, без дат и форматов с точкой.
+    val cell = text.take(REPORT_SIZE).replace(spaces, " ").trim()
+    if (text.length <= REPORT_SIZE && cell.matches(Regex("""(?:[1-9]\d{0,4}|[1-9]\d? \d{3})"""))) {
+        return listOf(ReportOption(cell.replace(" ", "").toInt(), "Скопированное число · $cell"))
+    }
     val options = linkedSetOf<ReportOption>()
     var previous = ""
     var header: Table? = null
