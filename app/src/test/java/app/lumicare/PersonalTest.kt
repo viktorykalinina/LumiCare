@@ -65,7 +65,10 @@ class PersonalTest {
         assertEquals(Mood.LISTEN,empty.appendMemo(date,"Сегодня солнечно",100L).mood(date))
         assertEquals(Mood.EAGER,react(Day(energy=5)))
         assertEquals(Mood.COZY,react(Day(energy=2)))
-        assertEquals(Mood.CARED,react(Day(intakes=listOf(Intake(IntakePlan("1","А","",1.0,"мг"))))))
+        val course = IntakePlan("1","А","",1.0,"мг",start=date.toString())
+        assertEquals(Mood.CARED,react(Day(intakes=listOf(Intake(course)))))
+        val future = course.copy(start=date.plusDays(1).toString())
+        assertEquals(Mood.TOO_MUCH,react(Day(intakes=listOf(Intake(future)))))
         val mix = empty.update(date){Day(steps=200,drinks=listOf(250),energy=2,spirits=4,brushes=Brushing.entries.toSet())}
         val list = mix.reactions(date).map { it.mood }
         assertTrue(list.containsAll(listOf(Mood.SPARKLE,Mood.FRESH,Mood.COZY,Mood.WALK)))
