@@ -35,15 +35,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class Animal(val title: String) {
-    CAT("Котик"), SQUIRREL("Белочка"), BUNNY("Зайка"), BEAR("Мишка"), FOX("Лисенок"), PANDA("Панда"),
-    SIAMESE("Сиамский кот"), SPHYNX("Сфинкс")
-}
+enum class Animal { CAT, SQUIRREL, BUNNY, BEAR, FOX, PANDA, SIAMESE, SPHYNX }
 
 @Serializable
-enum class Room(val label: String) {
-    MEADOW("Луг"), PENTHOUSE("Пентхаус"), HOSPITAL("Больница"), SCHOOL("Школа"), HOME("Дом")
-}
+enum class Room { MEADOW, PENTHOUSE, HOSPITAL, SCHOOL, HOME }
 
 @Serializable
 enum class Limb(val label: String) {
@@ -54,21 +49,10 @@ enum class Limb(val label: String) {
 enum class Patch(val title: String) { NONE("Без повязки"), LEFT("Слева"), RIGHT("Справа") }
 
 @Serializable
-enum class Coat(val title: String, val fur: Long, val shade: Long) {
-    VANILLA("Ваниль", 0xFFFFF9E8, 0xFFFFE7BC),
-    APRICOT("Абрикос", 0xFFFFBE76, 0xFFE68951),
-    CINNAMON("Корица", 0xFFE39872, 0xFFBA6751),
-    LATTE("Латте", 0xFFD9AD8B, 0xFFAA7657),
-    BLUE("Облако", 0xFFAADBED, 0xFF74A8C8),
-    MINT("Мята", 0xFFA7E3C9, 0xFF57B69A),
-    LILAC("Сирень", 0xFFCCB9F4, 0xFF9985D2),
-    PINK("Сакура", 0xFFFFC4D2, 0xFFDE819C)
-}
+enum class Coat { VANILLA, APRICOT, CINNAMON, LATTE, BLUE, MINT, LILAC, PINK }
 
 @Serializable
-enum class Hair(val title: String) {
-    BARE("Без прически"), SPROUT("Росток"), WAVE("Чубчик"), CURLS("Кудри"), BOW("Бант"), DAISIES("Венок")
-}
+enum class Hair { BARE, SPROUT, WAVE, CURLS, BOW, DAISIES }
 
 @Serializable
 enum class Frame(val title: String) {
@@ -76,12 +60,10 @@ enum class Frame(val title: String) {
 }
 
 @Serializable
-enum class LipColor(val title: String, val paint: Long) {
-    NONE("Без помады", 0L), ROSE("Розовая", 0xFFD9658A), CHERRY("Вишневая", 0xFFAA345E), CORAL("Коралловая", 0xFFED6742)
-}
+enum class LipColor { NONE, ROSE, CHERRY, CORAL }
 
 @Serializable
-enum class Collar(val title: String) { SCARF("Косынка"), BOW("Бабочка"), LEAF("Листик"), NONE("Без украшений") }
+enum class Collar { SCARF, BOW, LEAF, NONE }
 
 @Serializable
 data class Look(
@@ -107,18 +89,6 @@ data class Look(
     val headphones: Boolean = false,
     val sensor: Boolean = false,
     val communication: Boolean = false
-)
-
-private val looks = listOf(
-    "Лесное утро" to Look(),
-    "Диско" to Look(animal = Animal.SQUIRREL, coat = Coat.APRICOT, hair = Hair.CURLS,
-        frame = Frame.CAT, tinted = true, lips = LipColor.CHERRY, collar = Collar.BOW),
-    "Первоцвет" to Look(animal = Animal.BUNNY, coat = Coat.PINK, hair = Hair.DAISIES, collar = Collar.LEAF),
-    "Карамель" to Look(animal = Animal.BEAR, coat = Coat.LATTE, hair = Hair.WAVE, frame = Frame.ROUND, collar = Collar.BOW),
-    "Вишенка" to Look(animal = Animal.FOX, coat = Coat.CINNAMON, hair = Hair.BOW, lips = LipColor.ROSE, collar = Collar.NONE),
-    "Мятный чай" to Look(animal = Animal.PANDA, coat = Coat.MINT, hair = Hair.SPROUT, frame = Frame.HEART, collar = Collar.LEAF),
-    "Сапфир" to Look(animal = Animal.SIAMESE, hair = Hair.BARE, collar = Collar.BOW),
-    "Персик" to Look(animal = Animal.SPHYNX, coat = Coat.PINK, hair = Hair.BARE, collar = Collar.LEAF)
 )
 
 // При смене одежды сохраняем имена и выбранные особенности.
@@ -220,6 +190,9 @@ fun Closet(initial: Look, onSave: (Look) -> Unit, onClose: () -> Unit) {
                             }
                         }
                     }
+                    if (chosen != chosen.visibleLook() && page <= 1) {
+                        Text("Некоторые детали скрыты в этой версии. Имена и особенности можно менять без потери образа. Новый образ заменит прежний.", color = wardrobeInk)
+                    }
                     when (page) {
                         0 -> WardrobePresets(chosen) { state.draft = it }
                         1 -> WardrobeDetails(chosen) { state.draft = it }
@@ -234,8 +207,8 @@ fun Closet(initial: Look, onSave: (Look) -> Unit, onClose: () -> Unit) {
 
 @Composable
 private fun WardrobePresets(look: Look, choose: (Look) -> Unit) {
-    Text("Все образы открыты. Любой можно изменить в разделе «Детали».", color = wardrobeInk)
-    looks.chunked(2).forEach { pair ->
+    Text("Выбери образ и измени его в разделе «Детали».", color = wardrobeInk)
+    wardrobe.presets.toList().chunked(2).forEach { pair ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             pair.forEach { (name, preset) ->
                 val style = look.dress(preset)
@@ -257,16 +230,17 @@ private fun WardrobePresets(look: Look, choose: (Look) -> Unit) {
 
 @Composable
 private fun WardrobeDetails(look: Look, choose: (Look) -> Unit) {
-    WardrobeCard("Где живет питомец") {
-        WardrobeOptions(Room.entries, look.room, { it.label }) { choose(look.copy(room = it)) }
+    val visible = look.visibleLook()
+    if (wardrobe.rooms.size > 1) WardrobeCard("Где живет питомец") {
+        WardrobeOptions(wardrobe.rooms.keys.toList(), visible.room, wardrobe.rooms::getValue) { choose(look.copy(room = it)) }
     }
     WardrobeCard("Основа") {
-        WardrobeOptions(Animal.entries, look.animal, { it.title }) { choose(look.copy(animal = it)) }
-        Text("Цвет · ${look.coat.title}", style = MaterialTheme.typography.titleSmall)
-        Coat.entries.chunked(4).forEach { row ->
+        WardrobeOptions(wardrobe.animals.keys.toList(), visible.animal, wardrobe.animals::getValue) { choose(look.copy(animal = it)) }
+        Text("Цвет · ${visible.coat.title}", style = MaterialTheme.typography.titleSmall)
+        wardrobe.coats.keys.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 row.forEach { coat ->
-                    val active = coat == look.coat
+                    val active = coat == visible.coat
                     Box(Modifier.size(48.dp).clip(CircleShape)
                         .selectable(active, role = Role.RadioButton) { choose(look.copy(coat = coat)) }
                         .semantics { contentDescription = coat.title }.padding(4.dp).background(Color(coat.fur), CircleShape)
@@ -287,13 +261,13 @@ private fun WardrobeDetails(look: Look, choose: (Look) -> Unit) {
         }
     }
     WardrobeCard("Прическа") {
-        WardrobeOptions(Hair.entries, look.hair, { it.title }) { choose(look.copy(hair = it)) }
+        WardrobeOptions(wardrobe.hair.keys.toList(), visible.hair, wardrobe.hair::getValue) { choose(look.copy(hair = it)) }
     }
-    WardrobeCard("Помада") {
-        WardrobeOptions(LipColor.entries, look.lips, { it.title }) { choose(look.copy(lips = it)) }
+    if (wardrobe.lips.size > 1) WardrobeCard("Помада") {
+        WardrobeOptions(wardrobe.lips.keys.toList(), visible.lips, wardrobe.lips::getValue) { choose(look.copy(lips = it)) }
     }
     WardrobeCard("На шею") {
-        WardrobeOptions(Collar.entries, look.collar, { it.title }) { choose(look.copy(collar = it)) }
+        WardrobeOptions(wardrobe.collars.keys.toList(), visible.collar, wardrobe.collars::getValue) { choose(look.copy(collar = it)) }
     }
 }
 

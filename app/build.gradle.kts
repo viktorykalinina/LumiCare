@@ -5,6 +5,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// В обычном проекте всегда используется встроенный гардероб.
+val collectionRoot = if (extra.has("wardrobeRoot")) extra["wardrobeRoot"] as File else null
+
 android {
     namespace = "app.lumicare"
     compileSdk = 36
@@ -12,8 +15,13 @@ android {
         applicationId = "app.lumicare"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0" + if (collectionRoot == null) "" else "-pro"
+        resValue("string", "app_name", if (collectionRoot == null) "LumiCare" else "LumiCare Pro")
+    }
+    sourceSets {
+        getByName("main").java.srcDir(collectionRoot?.resolve("main/java") ?: file("src/free/java"))
+        getByName("test").java.srcDir(collectionRoot?.resolve("test/java") ?: file("src/freeTest/java"))
     }
     val keys = file(System.getProperty("user.home") + "/.android/lumicare")
     val signingAvailable = keys.resolve("app.p12").isFile && keys.resolve("key.pass").isFile

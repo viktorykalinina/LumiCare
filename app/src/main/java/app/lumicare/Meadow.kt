@@ -26,6 +26,7 @@ import kotlin.math.*
 
 @Composable
 fun Meadow(day: Day, look: Look = Look(), mood: Mood = day.mood, hurt:Hurt?=null, held:Use?=null) {
+    val visible = look.visibleLook()
     val light = LocalLight.current
     val still = LocalStill.current
     var touch by remember { mutableIntStateOf(0) }
@@ -37,19 +38,22 @@ fun Meadow(day: Day, look: Look = Look(), mood: Mood = day.mood, hurt:Hurt?=null
     val phase by cycle.animateFloat(0f, 1f, infiniteRepeatable(tween(5400, easing = LinearEasing)), label = "Дыхание")
     val calm = mood in setOf(Mood.SLEEPY,Mood.HEADACHE,Mood.DUSTY,Mood.DIZZY,Mood.RECOVERY,Mood.TOO_MUCH,Mood.REST,Mood.HURT,Mood.SICK,Mood.SAD,Mood.QUIET,Mood.FULL,Mood.COZY,Mood.HUG)
     val fragile = mood == Mood.DIZZY || mood == Mood.RECOVERY || mood == Mood.TOO_MUCH
-    val caption = mood.caption.replace("Люми", look.pet)
+    val caption = mood.caption.replace("Люми", visible.pet)
     val label = when {
         !pet || fragile -> caption
-        look.animal == Animal.CAT -> "Мур-мур, я с тобой"
+        visible.animal == Animal.CAT -> "Мур-мур, я с тобой"
         else -> "Как хорошо, что ты рядом"
     }
     Box(Modifier.fillMaxWidth().aspectRatio(1.62f).clip(RoundedCornerShape(30.dp))
         .clickable(onClickLabel = "Погладить питомца") { touch++ }) {
-        Canvas(Modifier.fillMaxSize().semantics { contentDescription = "${look.animal.title}. $caption" }) {
+        Canvas(Modifier.fillMaxSize().semantics { contentDescription = "${visible.animal.title}. $caption" }) {
             val t = if(still) 0f else phase
             val wave = sin(2f * PI.toFloat() * t)
             scale(size.width / 360, size.height / 222, Offset.Zero) {
-                if (look.room == Room.MEADOW) drawLandscape(light, calm, wave) else drawRoom(look.room,light)
+                val art = editionArt
+                if (art != null && visible.room != Room.MEADOW) {
+                    with(art) { interior(visible.room, light) }
+                } else drawLandscape(light, calm, wave)
                 val rise = when {
                     mood == Mood.DELIGHT -> abs(sin(4f * PI.toFloat() * t)) * 10f
                     !calm && (pet || mood == Mood.PLAY) -> abs(wave) * 6f
@@ -59,7 +63,7 @@ fun Meadow(day: Day, look: Look = Look(), mood: Mood = day.mood, hurt:Hurt?=null
                 val fit = if (compact) .91f else 1f
                 translate(180f, (if (compact) 154f else 166f) - rise) {
                     scale(fit,fit,Offset.Zero) {
-                        drawLumi(look, mood, calm, wave, t in .83f.. .86f, pet && !fragile, t, hurt,held)
+                        drawLumi(visible, mood, calm, wave, t in .83f.. .86f, pet && !fragile, t, hurt,held)
                     }
                 }
                 moodDecoration(mood,t,wave)
@@ -104,12 +108,13 @@ fun Meadow(day: Day, look: Look = Look(), mood: Mood = day.mood, hurt:Hurt?=null
 
 @Composable
 internal fun Portrait(look: Look, modifier: Modifier) {
+    val visible = look.visibleLook()
     Canvas(modifier) {
-        val factor = min(size.width / (if(look.communication) 310f else 188f), size.height / 166f)
-        translate(size.width / 2 - (if (look.communication) 22f else if (look.animal == Animal.SQUIRREL) 12f else 0f) * factor,
+        val factor = min(size.width / (if(visible.communication) 310f else 188f), size.height / 166f)
+        translate(size.width / 2 - (if (visible.communication) 22f else if (visible.animal == Animal.SQUIRREL) 12f else 0f) * factor,
             size.height / 2 + 68f * factor) {
             scale(factor, factor, Offset.Zero) {
-                drawLumi(look, Mood.CALM, false, 0f, false, false, 0f)
+                drawLumi(visible, Mood.CALM, false, 0f, false, false, 0f)
             }
         }
     }
@@ -177,19 +182,20 @@ private fun DrawScope.drawLandscape(light: Lighting, calm: Boolean, wave: Float)
     drawRect(Color(0xFFFF8D42).copy(alpha=.18f * twilight), size=Size(360f,222f))
 }
 
-private val ink = 0xFF51463D
-private val cream = 0xFFFFF9E8
-private fun DrawScope.dot(x:Float, y:Float, r:Float, c:Long) = drawCircle(Color(c),r,Offset(x,y))
-private fun DrawScope.oval(x:Float, y:Float, rx:Float, ry:Float, c:Long) =
+internal const val petInk = 0xFF51463D
+private const val ink = petInk
+internal const val cream = 0xFFFFF9E8
+internal fun DrawScope.dot(x:Float, y:Float, r:Float, c:Long) = drawCircle(Color(c),r,Offset(x,y))
+internal fun DrawScope.oval(x:Float, y:Float, rx:Float, ry:Float, c:Long) =
     drawOval(Color(c),Offset(x-rx,y-ry),Size(2*rx,2*ry))
-private fun DrawScope.line(x:Float,y:Float,u:Float,v:Float,c:Long,w:Float) =
+internal fun DrawScope.line(x:Float,y:Float,u:Float,v:Float,c:Long,w:Float) =
     drawLine(Color(c),Offset(x,y),Offset(u,v),w,StrokeCap.Round)
-private fun DrawScope.shape(c:Long, outline:Boolean=false, path:Path.()->Unit) {
+internal fun DrawScope.shape(c:Long, outline:Boolean=false, path:Path.()->Unit) {
     val p = Path().apply(path).apply { close() }
     drawPath(p,Color(c))
     if (outline) drawPath(p,Color(ink),style=Stroke(width=2.6f,join=StrokeJoin.Round))
 }
-private fun DrawScope.curve(c:Long,w:Float,path:Path.()->Unit) =
+internal fun DrawScope.curve(c:Long,w:Float,path:Path.()->Unit) =
     drawPath(Path().apply(path),Color(c),style=Stroke(width=w,cap=StrokeCap.Round))
 private fun DrawScope.cloud(x:Float,y:Float,s:Float) = translate(x,y) {
     scale(s,s,Offset.Zero) {
@@ -338,18 +344,31 @@ private fun DrawScope.drawLumi(
     if (held != null) smokingItem(held,look)
 }
 
-private const val pandaFur = 0xFF575566
+
+// Вариант сборки подключает дополнительные рисунки, не изменяя сохраненные параметры питомца.
+internal interface AdditionalArt {
+    fun DrawScope.interior(room: Room, light: Lighting)
+    fun DrawScope.animalTail(animal: Animal, color: Long)
+    fun DrawScope.animalHead(animal: Animal, fur: Long, wave: Float)
+    fun DrawScope.neckwear(style: Collar)
+    fun DrawScope.hair(style: Hair, wave: Float)
+    fun DrawScope.lipstick(color: Long, anxious: Boolean)
+    fun pawShade(animal: Animal): Long?
+    fun darkMask(animal: Animal): Boolean
+    fun boardOffset(animal: Animal): Float
+    fun lipShade(color: LipColor): Long?
+}
+
 private const val sealPoint = 0xFF725044
-private const val peach = 0xFFFFAE9E
+internal const val peach = 0xFFFFAE9E
 
 private fun pawColor(look: Look, limb: Limb): Long = when (limb) {
     Limb.STEEL -> 0xFF99ABB9
     Limb.CYAN -> 0xFF8FD2D0
     Limb.BERRY -> 0xFFDA82B1
     else -> when (look.animal) {
-        Animal.PANDA -> pandaFur
         Animal.SIAMESE -> sealPoint
-        else -> look.coat.fur
+        else -> editionArt?.pawShade(look.animal) ?: look.coat.fur
     }
 }
 
@@ -372,56 +391,15 @@ private fun DrawScope.tail(look: Look, wave: Float) {
                     quadraticTo(53f,-81f,65f,-77f)
                 }
             }
-            Animal.FOX -> {
-                shape(color,true) {
-                    moveTo(22f,-11f); cubicTo(41f,2f,88f,0f,90f,-59f)
-                    quadraticTo(84f,-54f,79f,-54f); lineTo(79f,-66f)
-                    cubicTo(66f,-39f,36f,-56f,22f,-11f)
-                }
-                shape(cream) {
-                    moveTo(61f,-43f); quadraticTo(74f,-47f,77f,-56f)
-                    lineTo(77f,-51f); lineTo(88f,-56f); quadraticTo(88f,-38f,78f,-28f)
-                    lineTo(73f,-38f); lineTo(66f,-34f)
-                }
-            }
-            else -> {
-                dot(41f,-19f,16f,ink)
-                dot(41f,-19f,13.5f,if (look.animal == Animal.BUNNY) cream else color)
-            }
+            else -> editionArt?.run { animalTail(look.animal, color) }
         }
     }
 }
 
-private fun DrawScope.head(look: Look, wave: Float) {
-    val fur = look.coat.fur
-    val animal = look.animal
-    val pointed = animal == Animal.CAT || animal == Animal.FOX || animal == Animal.SIAMESE || animal == Animal.SPHYNX
-    for (side in listOf(-1f,1f)) scale(side,1f,Offset.Zero) {
-        when (animal) {
-            Animal.BUNNY -> rotate(16f + side * wave * 5f,Offset(26f,-97f)) {
-                oval(26f,-118f,15f,33f,ink); oval(26f,-118f,12.6f,30.6f,fur)
-                oval(26f,-118f,7.5f,23f,peach)
-            }
-            Animal.PANDA, Animal.BEAR -> {
-                dot(40f,-101f,20f,ink)
-                dot(40f,-101f,17.5f,if (animal == Animal.PANDA) pandaFur else fur)
-                dot(40f,-101f,11f,if (animal == Animal.PANDA) 0xFF8D8091 else peach)
-            }
-            Animal.SQUIRREL -> {
-                shape(fur,true) {
-                    moveTo(25f,-97f); quadraticTo(24f,-124f,42f,-135f)
-                    lineTo(41f,-125f); lineTo(49f,-130f); quadraticTo(55f,-106f,47f,-85f)
-                }
-                oval(39f,-105f,7f,14f,look.coat.shade)
-            }
-            else -> Unit
-        }
-    }
+internal fun DrawScope.headOutline(fur: Long, tip: Float?, spread: Float = 64f) {
     shape(fur,true) {
         moveTo(-52f,-85f)
-        if (pointed) {
-            val tip = if (animal == Animal.FOX || animal == Animal.SPHYNX) -147f else -127f
-            val spread = if (animal == Animal.SPHYNX) 84f else 64f
+        if (tip != null) {
             cubicTo(-spread,tip,-46f,tip,-26f,-106f)
             quadraticTo(0f,-112f,26f,-106f)
             cubicTo(46f,tip,spread,tip,52f,-85f)
@@ -429,6 +407,37 @@ private fun DrawScope.head(look: Look, wave: Float) {
             cubicTo(-40f,-119f,40f,-119f,52f,-85f)
         }
         cubicTo(78f,-19f,-78f,-19f,-52f,-85f)
+    }
+}
+
+internal fun DrawScope.creamCheek() {
+    shape(cream) {
+        moveTo(0f,-59f); quadraticTo(22f,-55f,52f,-74f)
+        cubicTo(49f,-51f,20f,-39f,0f,-37f)
+    }
+}
+
+private fun DrawScope.head(look: Look, wave: Float) {
+    val fur = look.coat.fur
+    val animal = look.animal
+    val pointed = animal == Animal.CAT || animal == Animal.SIAMESE || animal == Animal.SPHYNX
+    if (!pointed && animal != Animal.SQUIRREL) {
+        editionArt?.run { animalHead(animal, fur, wave) }
+        return
+    }
+    if (animal == Animal.SQUIRREL) {
+        for (side in listOf(-1f,1f)) scale(side,1f,Offset.Zero) {
+            shape(fur,true) {
+                moveTo(25f,-97f); quadraticTo(24f,-124f,42f,-135f)
+                lineTo(41f,-125f); lineTo(49f,-130f); quadraticTo(55f,-106f,47f,-85f)
+            }
+            oval(39f,-105f,7f,14f,look.coat.shade)
+        }
+    }
+    when (animal) {
+        Animal.SQUIRREL -> headOutline(fur, null)
+        Animal.SPHYNX -> headOutline(fur, -147f, 84f)
+        else -> headOutline(fur, -127f)
     }
     if (animal == Animal.SIAMESE) {
         drawOval(Brush.radialGradient(listOf(Color(0xFF795345), Color(0xFF966F5B), Color(fur)),
@@ -445,14 +454,10 @@ private fun DrawScope.head(look: Look, wave: Float) {
         } else if (animal == Animal.SPHYNX) shape(0xFFEA9292) {
             moveTo(34f,-103f); cubicTo(51f,-134f,75f,-138f,51f,-91f)
         } else if (pointed) shape(0xFFFFBAA6) {
-            moveTo(34f,-103f); quadraticTo(53f,if (animal == Animal.FOX) -138f else -122f,47f,-93f)
+            moveTo(34f,-103f); quadraticTo(53f,-122f,47f,-93f)
         }
         when (animal) {
-            Animal.SQUIRREL, Animal.FOX -> shape(cream) {
-                moveTo(0f,-59f); quadraticTo(22f,-55f,52f,-74f)
-                cubicTo(49f,-51f,20f,-39f,0f,-37f)
-            }
-            Animal.PANDA -> rotate(-28f,Offset(22f,-71f)) { oval(22f,-71f,13f,16f,pandaFur) }
+            Animal.SQUIRREL -> creamCheek()
             Animal.CAT, Animal.SIAMESE -> {
                 line(46f,-62f,59f,-65f,ink,1.4f); line(45f,-58f,57f,-56f,ink,1.4f)
             }
@@ -460,7 +465,6 @@ private fun DrawScope.head(look: Look, wave: Float) {
         }
         oval(36f,-59f,8f,4.5f,peach)
     }
-    if (animal == Animal.BEAR) oval(0f,-59f,17f,12f,cream)
 }
 
 private fun DrawScope.collar(look: Look, calm: Boolean) {
@@ -472,27 +476,9 @@ private fun DrawScope.collar(look: Look, calm: Boolean) {
             }
             dot(0f,-29f,5f,0xFFFFE580)
         }
-        Collar.BOW -> translate(0f,-30f) { bow(0xFF669CCC,.84f) }
-        Collar.LEAF -> {
-            curve(ink,2.4f) { moveTo(-25f,-43f); quadraticTo(0f,-16f,25f,-43f) }
-            rotate(30f,Offset(0f,-25f)) {
-                oval(0f,-25f,7f,11f,ink); oval(0f,-25f,5f,9f,0xFF73C392)
-                line(0f,-28f,0f,-19f,0xFF2B7357,1.8f)
-            }
-        }
         Collar.NONE -> Unit
+        else -> editionArt?.run { neckwear(look.collar) }
     }
-}
-
-private fun DrawScope.bow(color: Long, factor: Float) = scale(factor, factor, Offset.Zero) {
-    for (side in listOf(-1f,1f)) scale(side,1f,Offset.Zero) {
-        shape(color,true) {
-            moveTo(2f,-4f); cubicTo(21f,-19f,25f,-11f,20f,9f)
-            quadraticTo(18f,15f,2f,3f)
-        }
-        line(7f,0f,12f,-2f,ink,1.8f)
-    }
-    dot(0f,0f,7f,ink); dot(0f,0f,4.8f,0xFFFFD581)
 }
 
 private fun DrawScope.hairstyle(style: Hair, wave: Float) {
@@ -503,39 +489,13 @@ private fun DrawScope.hairstyle(style: Hair, wave: Float) {
             shape(0xFF83C967,true) { moveTo(0f,-120f); quadraticTo(-18f,-115f,-23f,-132f); quadraticTo(-2f,-136f,0f,-120f) }
             shape(0xFF55AE7F,true) { moveTo(0f,-119f); quadraticTo(22f,-114f,25f,-136f); quadraticTo(3f,-138f,0f,-119f) }
         }
-        Hair.BOW -> translate(-27f,-106f) {
-            rotate(-15f + 3f*wave,Offset.Zero) { bow(0xFFF289A0,.93f) }
-        }
-        Hair.DAISIES -> for (i in -2..2) {
-            val x = i * 17f
-            val y = -109f + i * i * 2f
-            repeat(6) { rotate(60f*it,Offset(x,y)) { oval(x,y-6f,4f,5f,if (i%2==0) 0xFFFFF5DA else peach) } }
-            dot(x,y,5f,0xFFE8AA40)
-        }
-        Hair.WAVE -> rotate(wave * 3,Offset(0f,-106f)) {
-            shape(0xFFAA6344,true) {
-                moveTo(-29f,-105f); cubicTo(-13f,-136f,14f,-117f,24f,-128f)
-                cubicTo(34f,-113f,17f,-94f,-6f,-95f); lineTo(-2f,-101f)
-                quadraticTo(-15f,-96f,-29f,-105f)
-            }
-            curve(0xFFF5B25E,3.2f) { moveTo(-17f,-109f); quadraticTo(-13f,-115f,8f,-113f) }
-        }
-        Hair.CURLS -> {
-            val curls = listOf(-29 to -104,-18 to -118,0 to -124,18 to -118,29 to -104,0 to -108)
-            for (border in listOf(true,false)) for ((x,y) in curls) {
-                dot(x.toFloat(),y.toFloat(), if (border) 15f else 12.8f, if (border) ink else 0xFFA083DD)
-            }
-            curve(0xFFDCCBFF,4f) {
-                moveTo(-22f,-117f); quadraticTo(-25f,-123f,-17f,-124f)
-                moveTo(-5f,-126f); quadraticTo(0f,-133f,7f,-127f)
-                moveTo(16f,-112f); quadraticTo(24f,-112f,21f,-118f)
-            }
-        }
+        else -> editionArt?.run { hair(style, wave) }
     }
 }
 
 private fun DrawScope.expression(look: Look, mood: Mood, calm: Boolean, blink: Boolean, pet: Boolean, phase: Float) {
-    val marked = look.animal == Animal.PANDA || look.animal == Animal.SIAMESE
+    val marked = look.animal == Animal.SIAMESE || editionArt?.darkMask(look.animal) == true
+    val lip = editionArt?.lipShade(look.lips)
     val pigment = if (marked) cream else ink
     val anxious = calm && !pet && mood != Mood.REST && mood != Mood.SLEEPY && mood != Mood.DUSTY
     val shades = look.frame != Frame.NONE && look.tinted
@@ -603,7 +563,7 @@ private fun DrawScope.expression(look: Look, mood: Mood, calm: Boolean, blink: B
             }
         }
     }
-    if (look.animal == Animal.SQUIRREL && !anxious && look.lips == LipColor.NONE) {
+    if (look.animal == Animal.SQUIRREL && !anxious && lip == null) {
         drawRoundRect(Color.White,Offset(-4f,-60f), Size(8f,7f), CornerRadius(2f))
         line(0f,-59f,0f,-54f,0xFFBA8D74,1.1f)
     }
@@ -612,23 +572,15 @@ private fun DrawScope.expression(look: Look, mood: Mood, calm: Boolean, blink: B
         drawRoundRect(Color.White,Offset(-11f,-58f),Size(22f,7f),CornerRadius(4f))
         line(-8f,-55f,8f,-55f,0xFFDCD9EC,1f)
     } else if (mood == Mood.DELIGHT || mood == Mood.GLEE || mood == Mood.EAGER) {
-        val lip = if (look.lips == LipColor.NONE) ink else look.lips.paint
-        shape(lip) {
+        shape(lip ?: ink) {
             moveTo(-13f,-59f); quadraticTo(0f,-56f,13f,-59f)
             cubicTo(12f,-38f,-12f,-38f,-13f,-59f)
         }
         oval(0f,-49f,6.8f,3.8f,peach)
     } else if (mood == Mood.SLEEPY && !pet) {
-        oval(0f,-55f,4f,5.5f,if (look.lips == LipColor.NONE) ink else look.lips.paint)
-    } else if (look.lips != LipColor.NONE) {
-        shape(look.lips.paint) {
-            moveTo(-10f,-56f); quadraticTo(-4f,-65f,0f,-60f)
-            quadraticTo(4f,-65f,10f,-56f); quadraticTo(0f,-45f,-10f,-56f)
-        }
-        curve(0xFF85334C,1.7f) {
-            moveTo(-8f,-56f); quadraticTo(0f,if (anxious) -61f else -53f,8f,-56f)
-        }
-        line(-3f,-54f,1f,-53f,0xFFFFB7AD,1.4f)
+        oval(0f,-55f,4f,5.5f,lip ?: ink)
+    } else if (lip != null) {
+        editionArt?.run { lipstick(lip, anxious) }
     } else if (anxious) {
         curve(pigment,2.8f) { moveTo(-6f,-55f); quadraticTo(0f,-61f,6f,-55f) }
     } else {

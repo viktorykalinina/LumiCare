@@ -19,12 +19,8 @@ internal fun DrawScope.drawInclusive(look: Look) {
     if (look.sensor) glucoseSensor(look)
     if (look.cane) whiteCane(look)
     if (look.communication) {
-        // У белочки и лисы хвост длиннее. Доска стоит рядом с питомцем на подставке.
-        val left = when (look.animal) {
-            Animal.SQUIRREL -> 105f
-            Animal.FOX -> 96f
-            else -> 83f
-        }
+        // Смещаем доску в сторону для питомцев с пышным хвостом.
+        val left = if (look.animal == Animal.SQUIRREL) 105f else editionArt?.boardOffset(look.animal) ?: 83f
         translate(left, -52f) { pictureBoard() }
     }
 }
